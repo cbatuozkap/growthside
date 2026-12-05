@@ -54,6 +54,12 @@ const PAGE_TITLE: Record<TabId, string> = {
 
 export function CommandCenter() {
   const [data, setData] = useState<PanelStateResponse | null>(null);
+  const [authToken, setAuthToken] = useState<string>('');
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
   const [tab, setTab] = useState<TabId>('overview');
   const [theme, setTheme] = useState<'obsidian' | 'paper'>('obsidian');
   const [toast, setToast] = useState<string>('');
@@ -105,25 +111,80 @@ export function CommandCenter() {
     );
   }, [theme]);
 
+  const apiFetch = useCallback(
+    (input: string, init: RequestInit = {}) => {
+      const token =
+        authToken ||
+        (typeof window !== 'undefined' ? sessionStorage.getItem('gs_token') || '' : '');
+      const headers = new Headers(init.headers);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+      return fetch(input, { ...init, headers });
+    },
+    [authToken],
+  );
+
   const loadState = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/state');
+      const res = await apiFetch('/api/state');
+      if (res.status === 401 || res.status === 403) {
+        setNeedsLogin(true);
+        setData(null);
+        return;
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setNeedsLogin(false);
       setData((await res.json()) as PanelStateResponse);
     } catch (err) {
       notify(`Veri alınamadı: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setLoading(false);
     }
-  }, [notify]);
+  }, [apiFetch, notify]);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseAnon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    if (!supabaseUrl || !supabaseAnon) {
+      setLoginError('NEXT_PUBLIC_SUPABASE_URL veya ANON_KEY eksik.');
+      return;
+    }
+    setLoginBusy(true);
+    setLoginError('');
+    try {
+      const res = await fetch(
+        `${supabaseUrl.replace(/\/$/, '')}/auth/v1/token?grant_type=password`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: supabaseAnon,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ email: loginEmail.trim(), password: loginPassword }),
+        },
+      );
+      const json = (await res.json()) as { access_token?: string; error_description?: string };
+      if (!res.ok || !json.access_token) {
+        setLoginError(json.error_description || 'Giriş başarısız. E-posta/şifreyi kontrol et.');
+        return;
+      }
+      sessionStorage.setItem('gs_token', json.access_token);
+      setAuthToken(json.access_token);
+      setNeedsLogin(false);
+      setLoginPassword('');
+      await loadState();
+    } finally {
+      setLoginBusy(false);
+    }
+  };
 
   useEffect(() => {
     void loadState();
   }, [loadState]);
 
   const patchPlaybook = async (patch: Partial<PlaybookState>, msg: string) => {
-    const res = await fetch('/api/playbook', {
+    const res = await apiFetch('/api/playbook', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
@@ -136,7 +197,7 @@ export function CommandCenter() {
 
   const triggerWorkflow = async (workflow: string, prompt?: string) => {
     notify(`${workflow} tetikleniyor...`);
-    const res = await fetch('/api/trigger', {
+    const res = await apiFetch('/api/trigger', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ workflow, prompt }),
@@ -146,8 +207,23 @@ export function CommandCenter() {
     await loadState();
   };
 
+  const downloadExport = async (format: 'md' | 'json') => {
+    const res = await apiFetch(`/api/export?format=${format}&days=${windowDays}`);
+    if (!res.ok) {
+      notify('Rapor indirilemedi.');
+      return;
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `growthside-report-${new Date().toISOString().slice(0, 10)}.${format}`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const updateVideoStatus = async (id: string, status: 'approved' | 'rejected') => {
-    await fetch('/api/videos', {
+    await apiFetch('/api/videos', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, status }),
@@ -186,7 +262,7 @@ export function CommandCenter() {
         fd.append('video', refVideoFile);
         fd.append('instruction', customPrompt.trim());
         fd.append('allowFreeformMeme', String(allowFreeformMeme));
-        const res = await fetch('/api/reference-remix', { method: 'POST', body: fd });
+        const res = await apiFetch('/api/reference-remix', { method: 'POST', body: fd });
         const json = (await res.json()) as {
           blueprint?: ReferenceVideoBlueprint;
           readyPrompt?: string;
@@ -237,7 +313,7 @@ export function CommandCenter() {
     setChatHistory((h) => [...h, { role: 'user', content: q }]);
     setChatBusy(true);
     try {
-      const res = await fetch('/api/chat', {
+      const res = await apiFetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: q, windowDays }),
@@ -304,6 +380,62 @@ export function CommandCenter() {
       ),
     );
   };
+
+  if (needsLogin) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: 20,
+        }}
+      >
+        <form
+          onSubmit={(e) => void handleLogin(e)}
+          className="panel"
+          style={{ width: '100%', maxWidth: 380 }}
+        >
+          <div className="panel-head">
+            <span className="brand-mark">
+              GrowthSide<i>.</i>
+            </span>
+            <span className="meta-line">Admin</span>
+          </div>
+          <div className="panel-body section-stack" style={{ gap: 12 }}>
+            <input
+              className="field"
+              type="email"
+              required
+              placeholder="Admin e-posta"
+              value={loginEmail}
+              onChange={(e) => setLoginEmail(e.target.value)}
+            />
+            <input
+              className="field"
+              type="password"
+              required
+              placeholder="Şifre"
+              value={loginPassword}
+              onChange={(e) => setLoginPassword(e.target.value)}
+            />
+            {loginError && (
+              <div style={{ fontSize: 12.5, color: 'var(--rose)' }}>{loginError}</div>
+            )}
+            <button
+              className="btn btn-primary"
+              type="submit"
+              disabled={loginBusy}
+              style={{ width: '100%' }}
+            >
+              {loginBusy ? 'Giriş yapılıyor...' : 'Giriş Yap'}
+            </button>
+          </div>
+        </form>
+      </div>
+    );
+  }
 
   if (loading && !data) {
     return (
@@ -447,14 +579,14 @@ export function CommandCenter() {
             {pb.paused ? 'Sistemi Başlat' : 'Üretimi Duraklat'}
           </button>
 
-          <a
+          <button
             className="btn btn-ghost btn-sm"
             style={{ width: '100%', justifyContent: 'flex-start' }}
-            href="/api/export?format=md&days=14"
+            onClick={() => void downloadExport('md')}
           >
             <IconDownload />
             Analiz Paketi (.md)
-          </a>
+          </button>
         </div>
       </aside>
 
@@ -713,20 +845,20 @@ export function CommandCenter() {
                       tek dosyada indirip harici modellere analiz ettir.
                     </div>
                     <div className="row-wrap">
-                      <a
+                      <button
                         className="btn btn-primary btn-sm"
-                        href={`/api/export?format=md&days=${windowDays}`}
+                        onClick={() => void downloadExport('md')}
                       >
                         <IconDownload />
                         Markdown (.md)
-                      </a>
-                      <a
+                      </button>
+                      <button
                         className="btn btn-sm"
-                        href={`/api/export?format=json&days=${windowDays}`}
+                        onClick={() => void downloadExport('json')}
                       >
                         <IconDownload />
                         Ham JSON (.json)
-                      </a>
+                      </button>
                     </div>
                   </div>
                 </section>
@@ -1280,7 +1412,7 @@ export function CommandCenter() {
                         <button
                           className="btn btn-ghost btn-sm"
                           onClick={async () => {
-                            await fetch('/api/trends', {
+                            await apiFetch('/api/trends', {
                               method: 'PATCH',
                               headers: { 'Content-Type': 'application/json' },
                               body: JSON.stringify({ id: t.id, status: 'dismissed' }),
