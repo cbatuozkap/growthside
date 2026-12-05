@@ -264,7 +264,10 @@ export class SupabaseStore implements StateStore {
       throw new Error(`SupabaseStore error (${res.status}) on ${endpoint}: ${txt.slice(0, 300)}`);
     }
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    // PostgREST answers successful writes (POST/PATCH) with an empty body by default.
+    const body = await res.text();
+    if (!body) return undefined as T;
+    return JSON.parse(body) as T;
   }
 
   async getPlaybook(): Promise<PlaybookState> {
