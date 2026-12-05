@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getStore, requireAdmin } from '@/lib/auth';
+import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
 const ALLOWED_WORKFLOWS = new Set(['publish.yml', 'analyze.yml', 'trends.yml', 'reflect.yml']);
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
@@ -76,3 +76,5 @@ export async function POST(request: Request) {
 
   return NextResponse.json({ dispatched: true, message: `${workflow} tetiklendi.` });
 }
+
+export const POST = safeRoute(handlePost);

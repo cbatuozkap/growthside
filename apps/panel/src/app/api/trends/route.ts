@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { getStore, requireAdmin } from '@/lib/auth';
+import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
-export async function PATCH(request: Request) {
+async function handlePatch(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
@@ -16,3 +16,5 @@ export async function PATCH(request: Request) {
   await store.saveTrends(updated);
   return NextResponse.json({ ok: true });
 }
+
+export const PATCH = safeRoute(handlePatch);

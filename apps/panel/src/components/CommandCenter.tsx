@@ -44,6 +44,15 @@ type PanelStateResponse = {
 
 type TabId = 'overview' | 'videos' | 'playbook' | 'trends' | 'chat';
 
+/** Parses a JSON response without throwing when the body is empty or not JSON. */
+async function readJson<T>(res: Response, fallback: T): Promise<T> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return fallback;
+  }
+}
+
 const PAGE_TITLE: Record<TabId, string> = {
   overview: 'Genel Bakış',
   videos: 'Videolar',
@@ -199,6 +208,9 @@ export function CommandCenter() {
     if (res.ok) {
       notify(msg);
       await loadState();
+    } else {
+      const err = await readJson<{ error?: string }>(res, {});
+      notify(`Kaydedilemedi: ${err.error || `HTTP ${res.status}`}`);
     }
   };
 
@@ -209,8 +221,12 @@ export function CommandCenter() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ workflow, prompt }),
     });
-    const json = (await res.json()) as { message?: string; error?: string };
-    notify(json.message || json.error || 'İşlem tamamlandı.');
+    const json = await readJson<{ message?: string; error?: string }>(res, {});
+    notify(
+      json.message ||
+        json.error ||
+        (res.ok ? 'İşlem tamamlandı.' : `İşlem başarısız: HTTP ${res.status}`),
+    );
     await loadState();
   };
 
@@ -230,11 +246,16 @@ export function CommandCenter() {
   };
 
   const updateVideoStatus = async (id: string, status: 'approved' | 'rejected') => {
-    await apiFetch('/api/videos', {
+    const res = await apiFetch('/api/videos', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id, status }),
     });
+    if (!res.ok) {
+      const err = await readJson<{ error?: string }>(res, {});
+      notify(`Güncellenemedi: ${err.error || `HTTP ${res.status}`}`);
+      return;
+    }
     notify(status === 'approved' ? 'Video onaylandı.' : 'Video reddedildi.');
     await loadState();
   };
@@ -270,11 +291,11 @@ export function CommandCenter() {
         fd.append('instruction', customPrompt.trim());
         fd.append('allowFreeformMeme', String(allowFreeformMeme));
         const res = await apiFetch('/api/reference-remix', { method: 'POST', body: fd });
-        const json = (await res.json()) as {
+        const json = await readJson<{
           blueprint?: ReferenceVideoBlueprint;
           readyPrompt?: string;
           error?: string;
-        };
+        }>(res, {});
         if (!res.ok || !json.blueprint || !json.readyPrompt) {
           notify(json.error || 'Video analiz edilemedi.');
           return;
@@ -325,11 +346,11 @@ export function CommandCenter() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: q, windowDays }),
       });
-      const json = (await res.json()) as {
+      const json = await readJson<{
         reply?: string;
         proposedActions?: ProposedAction[];
         error?: string;
-      };
+      }>(res, {});
       setChatHistory((h) => [
         ...h,
         {

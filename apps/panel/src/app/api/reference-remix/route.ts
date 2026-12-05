@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { ReferenceVideoBlueprint } from '@growthside/core';
-import { getStore, requireAdmin } from '@/lib/auth';
+import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
 const MAX_BYTES = 14 * 1024 * 1024; // 14 MB local safe cap (Vercel Hobby caps at ~4.5 MB)
 const ALLOWED_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
@@ -151,3 +151,5 @@ Sadece geçerli JSON döndür:
 
   return NextResponse.json({ blueprint, readyPrompt, allowFreeformMeme });
 }
+
+export const POST = safeRoute(handlePost);

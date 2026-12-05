@@ -74,3 +74,20 @@ export async function requireAdmin(
 
   return { ok: true, email: user.email };
 }
+
+/**
+ * Wraps a route handler so any unexpected failure becomes a readable JSON error
+ * (instead of an empty 500 response that the browser cannot parse).
+ */
+export function safeRoute(handler: (request: Request) => Promise<Response>) {
+  return async (request: Request): Promise<Response> => {
+    try {
+      return await handler(request);
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : String(err) },
+        { status: 500 },
+      );
+    }
+  };
+}

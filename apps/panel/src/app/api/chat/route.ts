@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { formatExportMarkdown } from '@growthside/core';
-import { getStore, requireAdmin } from '@/lib/auth';
+import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
 export type ProposedAction =
   | { kind: 'set_paused'; label: string; paused: boolean }
@@ -15,7 +15,7 @@ export type ProposedAction =
   | { kind: 'trigger_video'; label: string; prompt: string }
   | { kind: 'trigger_trends'; label: string };
 
-export async function POST(request: Request) {
+async function handlePost(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
@@ -130,3 +130,5 @@ Sadece geçerli JSON döndür:
     return NextResponse.json({ reply: raw || 'Yanıt alınamadı.', proposedActions: [] });
   }
 }
+
+export const POST = safeRoute(handlePost);

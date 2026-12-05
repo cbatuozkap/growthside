@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { formatExportMarkdown } from '@growthside/core';
-import { getStore, requireAdmin } from '@/lib/auth';
+import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
@@ -31,3 +31,5 @@ export async function GET(request: Request) {
     },
   });
 }
+
+export const GET = safeRoute(handleGet);
