@@ -249,11 +249,12 @@ export class SupabaseStore implements StateStore {
   }
 
   private async req<T>(endpoint: string, init: RequestInit = {}): Promise<T> {
+    const isLegacyJwt = this.key.startsWith('eyJ');
     const res = await fetch(`${this.url}/rest/v1/${endpoint}`, {
       ...init,
       headers: {
         apikey: this.key,
-        Authorization: `Bearer ${this.key}`,
+        ...(isLegacyJwt ? { Authorization: `Bearer ${this.key}` } : {}),
         'Content-Type': 'application/json',
         ...(init.headers || {}),
       },
