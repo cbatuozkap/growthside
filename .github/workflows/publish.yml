@@ -1,0 +1,51 @@
+name: 24/7 Publish Short
+
+on:
+  schedule:
+    - cron: '0 9,17 * * *' # 12:00 and 20:00 Turkey time (UTC+3)
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot key suffix (e.g. manual-1)'
+        required: false
+        default: 'manual'
+      prompt:
+        description: 'Optional custom video prompt from Panel'
+        required: false
+        default: ''
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Generate approved video plan
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ -n "${{ inputs.prompt }}" ]; then
+            npx tsx packages/brain/src/cli-generate.ts --prompt="${{ inputs.prompt }}"
+          else
+            npx tsx packages/brain/src/cli-generate.ts
+          fi
+      - name: Generate audio & render MP4
+        run: |
+          npm run studio:audio
+          npm run studio:render:dynamic
+      - name: Publish or Queue to YouTube
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'private' }}
+        run: npx tsx packages/publishers/src/cli-publish.ts --slot="${{ inputs.slot || github.run_number }}"

@@ -1,0 +1,33 @@
+import { NextResponse } from 'next/server';
+import type { PlaybookState } from '@growthside/core';
+import { getStore, requireAdmin } from '@/lib/auth';
+
+export async function PATCH(request: Request) {
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
+
+  const body = (await request.json()) as Partial<PlaybookState>;
+  const store = getStore();
+  const current = await store.getPlaybook();
+
+  const updated: PlaybookState = {
+    ...current,
+    ...(typeof body.paused === 'boolean' ? { paused: body.paused } : {}),
+    ...(body.autonomyMode ? { autonomyMode: body.autonomyMode } : {}),
+    ...(typeof body.dailyPostTarget === 'number'
+      ? { dailyPostTarget: Math.max(0, Math.min(6, body.dailyPostTarget)) }
+      : {}),
+    ...(typeof body.maxDailyVideos === 'number'
+      ? { maxDailyVideos: Math.max(1, Math.min(6, body.maxDailyVideos)) }
+      : {}),
+    ...(Array.isArray(body.criticRules) ? { criticRules: body.criticRules } : {}),
+    ...(Array.isArray(body.directives) ? { directives: body.directives } : {}),
+    ...(Array.isArray(body.scheduleOverrides)
+      ? { scheduleOverrides: body.scheduleOverrides }
+      : {}),
+    ...(Array.isArray(body.learnedNotes) ? { learnedNotes: body.learnedNotes } : {}),
+  };
+
+  await store.savePlaybook(updated);
+  return NextResponse.json({ playbook: updated });
+}

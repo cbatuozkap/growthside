@@ -1,0 +1,19 @@
+{
+  "name": "@growthside/publishers",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "publish:run": "tsx src/cli-publish.ts",
+    "analyze:run": "tsx src/cli-analyze.ts"
+  },
+  "dependencies": {
+    "@growthside/core": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

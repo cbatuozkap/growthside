@@ -1,0 +1,30 @@
+{
+  "name": "growthside",
+  "version": "0.3.0",
+  "private": true,
+  "description": "Open-source autonomous social media growth engine with programmatic video studio, calm feedback loop, and PWA command center.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "npm --workspaces --if-present run typecheck",
+    "test": "npm --workspaces --if-present run test",
+    "panel:dev": "npm --workspace=@growthside/panel run dev",
+    "panel:build": "npm --workspace=@growthside/panel run build",
+    "studio:dev": "npm --workspace=@growthside/studio run dev",
+    "studio:audio": "npm --workspace=@growthside/studio run generate:audio",
+    "studio:render:showcase": "npm --workspace=@growthside/studio run render:showcase",
+    "studio:render:dynamic": "npm --workspace=@growthside/studio run render:dynamic",
+    "brain:trends": "npm --workspace=@growthside/brain run trends",
+    "brain:generate": "npm --workspace=@growthside/brain run generate",
+    "brain:playbook": "npm --workspace=@growthside/brain run playbook",
+    "brain:reflect": "npm --workspace=@growthside/brain run reflect",
+    "brain:export": "npm --workspace=@growthside/brain run export",
+    "publish:run": "npm --workspace=@growthside/publishers run publish:run",
+    "analyze:run": "npm --workspace=@growthside/publishers run analyze:run"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

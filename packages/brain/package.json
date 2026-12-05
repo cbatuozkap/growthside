@@ -1,0 +1,22 @@
+{
+  "name": "@growthside/brain",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "trends": "tsx src/cli-trends.ts",
+    "generate": "tsx src/cli-generate.ts",
+    "playbook": "tsx src/cli-playbook.ts",
+    "reflect": "tsx src/cli-reflect.ts",
+    "export": "tsx src/cli-export.ts"
+  },
+  "dependencies": {
+    "@growthside/core": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2"
+  }
+}

@@ -1,0 +1,34 @@
+name: Weekly Consolidated Reflection
+
+on:
+  schedule:
+    - cron: '0 8 * * 0' # Every Sunday 11:00 Turkey time (UTC+3)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Run even if fewer than 5 mature videos'
+        required: false
+        default: 'false'
+
+jobs:
+  reflect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Consolidate weekly lessons into Playbook (max 8 notes)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            npx tsx packages/brain/src/cli-reflect.ts --force
+          else
+            npx tsx packages/brain/src/cli-reflect.ts
+          fi

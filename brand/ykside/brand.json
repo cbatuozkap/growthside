@@ -1,0 +1,85 @@
+{
+  "id": "ykside",
+  "name": "YKSide.",
+  "domain": "ykside.com.tr",
+  "tagline": "Video bi yana, YKSide bi yana.",
+  "closingCta": "Denemelisin.",
+  "colors": {
+    "day": {
+      "bg": "#D9E1EC",
+      "bgSoft": "#E9EEF6",
+      "surface": "#FBFCFE",
+      "ink": "#0A1E48",
+      "muted": "#4C5B72",
+      "line": "rgba(10, 30, 72, 0.12)",
+      "accent": "#4053D6",
+      "accentSoft": "#A5B4FC",
+      "red": "#A32138",
+      "emerald": "#0F8B65"
+    },
+    "night": {
+      "bg": "#070B13",
+      "surface": "#0E1524",
+      "surfaceElevated": "#141D31",
+      "ink": "#F8FAFC",
+      "muted": "#94A3B8",
+      "line": "rgba(255, 255, 255, 0.10)",
+      "accent": "#6366F1",
+      "accentSoft": "#A5B4FC",
+      "warmGlow": "#F6C270",
+      "emerald": "#10B981"
+    }
+  },
+  "typography": {
+    "display": "Space Grotesk",
+    "body": "Inter",
+    "mono": "JetBrains Mono"
+  },
+  "voice": {
+    "principles": [
+      "Öğrenciyle göz hizasında, sakin, zeki ve gerçekçi konuş.",
+      "Kısa ve net cümleler kur; lafı uzatma.",
+      "Gerçek ürün sahnelerini ve somut öğrenci dertlerini göster.",
+      "Bazı videolarda ürünü hiç bilmeyen birine günlük kullanım anını adım adım (0'dan) göster; her videoda bilene anlatır gibi konuşma."
+    ],
+    "clarityLevels": [
+      {
+        "id": "zero_context",
+        "label": "Sıfırdan Anlatım",
+        "rule": "Hiç bilmeyen biri için günlük kullanım akışını adım adım göster (ör. Chrome '+' tıkla -> yeni sekme -> soru -> geç; veya oda kur -> link at -> birlikte çiz)."
+      },
+      {
+        "id": "showcase",
+        "label": "Hızlı Vitrin",
+        "rule": "Ürünün doluluğunu ve tasarım kalitesini ritmik geçişlerle hissettir."
+      },
+      {
+        "id": "viral_hook",
+        "label": "Viral / Gündem",
+        "rule": "Kısa espri, karşılaştırma veya ülke gündemi köprüsüyle dikkat çek."
+      }
+    ],
+    "bannedPatterns": [
+      "Hayallerine bir adım daha yaklaş",
+      "Devrim niteliğinde",
+      "Hemen indir kaçırma",
+      "Emeğin kül oluyor",
+      "Harika bir deneyim",
+      "Gereksiz emoji yağmuru"
+    ],
+    "referenceLines": [
+      "evet, biliyoruz.",
+      "Video bi yana, YKSide bi yana.",
+      "Video durmaz. Soru yan panelde açılır.",
+      "Yanlışın kaybolmaz.",
+      "Aynı masada. Birlikte çalışın.",
+      "Ayrı vakit: 0 dk.",
+      "Denemelisin."
+    ]
+  },
+  "platforms": [
+    { "name": "Chrome Eklentisi", "status": "live" },
+    { "name": "Web Çalışma Odaları", "status": "live" },
+    { "name": "Mobil Uygulama", "status": "coming_soon" }
+  ]
+}

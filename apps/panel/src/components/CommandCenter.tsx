@@ -1,0 +1,1412 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import type {
+  ApiTelemetryEvent,
+  AttributionEvent,
+  CriticRule,
+  MetricsSnapshot,
+  PlaybookState,
+  ReferenceVideoBlueprint,
+  RunLog,
+  TrendIdea,
+  VideoComment,
+  VideoRecord,
+} from '@growthside/core';
+import {
+  IconChat,
+  IconDownload,
+  IconFilm,
+  IconGrid,
+  IconMoon,
+  IconPlus,
+  IconSend,
+  IconSliders,
+  IconSun,
+  IconTrend,
+} from './Icons';
+
+import type { ProposedAction } from '@/app/api/chat/route';
+
+type PanelStateResponse = {
+  adminEmail: string;
+  storeMode: 'local' | 'supabase';
+  playbook: PlaybookState;
+  videos: VideoRecord[];
+  metrics: MetricsSnapshot[];
+  comments: VideoComment[];
+  attributions: AttributionEvent[];
+  trends: TrendIdea[];
+  telemetry: ApiTelemetryEvent[];
+  runs: RunLog[];
+  youtubeQuotaUsedToday: number;
+};
+
+type TabId = 'overview' | 'videos' | 'playbook' | 'trends' | 'chat';
+
+const PAGE_TITLE: Record<TabId, string> = {
+  overview: 'Genel Bakış',
+  videos: 'Videolar',
+  playbook: 'Editör & Playbook',
+  trends: 'Gündem',
+  chat: 'Sohbet',
+};
+
+export function CommandCenter() {
+  const [data, setData] = useState<PanelStateResponse | null>(null);
+  const [tab, setTab] = useState<TabId>('overview');
+  const [theme, setTheme] = useState<'obsidian' | 'paper'>('obsidian');
+  const [toast, setToast] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+
+  const [showCustomForm, setShowCustomForm] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [showRuleForm, setShowRuleForm] = useState(false);
+  const [newRuleLabel, setNewRuleLabel] = useState('');
+  const [newRuleText, setNewRuleText] = useState('');
+  const [newDirective, setNewDirective] = useState('');
+  const [allowFreeformMeme, setAllowFreeformMeme] = useState(false);
+  const [refVideoFile, setRefVideoFile] = useState<File | null>(null);
+  const [refBlueprint, setRefBlueprint] = useState<{
+    blueprint: ReferenceVideoBlueprint;
+    readyPrompt: string;
+  } | null>(null);
+  const [remixBusy, setRemixBusy] = useState(false);
+  const [windowDays, setWindowDays] = useState<number>(14);
+  const [chatInput, setChatInput] = useState('');
+  const [chatBusy, setChatBusy] = useState(false);
+  const [chatHistory, setChatHistory] = useState<
+    Array<{
+      role: 'user' | 'assistant';
+      content: string;
+      actions?: ProposedAction[];
+      appliedIdx?: number[];
+    }>
+  >([
+    {
+      role: 'assistant',
+      content:
+        'Tüm video DNA kayıtları, Editör notları, API kotası ve gündem verisi elimde. Soru sorabilir ya da "text-motion direktifi ekle", "günlük hedefi 1 yap", "şu konuda video üret" diyebilirsin.',
+    },
+  ]);
+
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const notify = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(''), 3200);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      'data-theme',
+      theme === 'paper' ? 'paper' : 'obsidian',
+    );
+  }, [theme]);
+
+  const loadState = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await fetch('/api/state');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setData((await res.json()) as PanelStateResponse);
+    } catch (err) {
+      notify(`Veri alınamadı: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    void loadState();
+  }, [loadState]);
+
+  const patchPlaybook = async (patch: Partial<PlaybookState>, msg: string) => {
+    const res = await fetch('/api/playbook', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      notify(msg);
+      await loadState();
+    }
+  };
+
+  const triggerWorkflow = async (workflow: string, prompt?: string) => {
+    notify(`${workflow} tetikleniyor...`);
+    const res = await fetch('/api/trigger', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workflow, prompt }),
+    });
+    const json = (await res.json()) as { message?: string; error?: string };
+    notify(json.message || json.error || 'İşlem tamamlandı.');
+    await loadState();
+  };
+
+  const updateVideoStatus = async (id: string, status: 'approved' | 'rejected') => {
+    await fetch('/api/videos', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, status }),
+    });
+    notify(status === 'approved' ? 'Video onaylandı.' : 'Video reddedildi.');
+    await loadState();
+  };
+
+  const pinVideoFor3Days = async (video: VideoRecord) => {
+    if (!data) return;
+    const today = new Date();
+    const end = new Date(today.getTime() + 3 * 86400_000);
+    const nextOverrides = [
+      {
+        id: `ovr-${Date.now()}`,
+        videoId: video.id,
+        label: video.plan.youtubeTitle,
+        startDate: today.toISOString().slice(0, 10),
+        endDate: end.toISOString().slice(0, 10),
+        active: true,
+      },
+      ...data.playbook.scheduleOverrides,
+    ];
+    await patchPlaybook(
+      { scheduleOverrides: nextOverrides },
+      'Önümüzdeki 3 gün için sabitlendi.',
+    );
+  };
+
+  const submitOneOffRequest = async () => {
+    if (refVideoFile) {
+      setRemixBusy(true);
+      notify('Referans video Gemini ile analiz ediliyor...');
+      try {
+        const fd = new FormData();
+        fd.append('video', refVideoFile);
+        fd.append('instruction', customPrompt.trim());
+        fd.append('allowFreeformMeme', String(allowFreeformMeme));
+        const res = await fetch('/api/reference-remix', { method: 'POST', body: fd });
+        const json = (await res.json()) as {
+          blueprint?: ReferenceVideoBlueprint;
+          readyPrompt?: string;
+          error?: string;
+        };
+        if (!res.ok || !json.blueprint || !json.readyPrompt) {
+          notify(json.error || 'Video analiz edilemedi.');
+          return;
+        }
+        setRefBlueprint({ blueprint: json.blueprint, readyPrompt: json.readyPrompt });
+        setRefVideoFile(null);
+        notify('Referans video analiz edildi — aşağıdan tek tıkla üretime gönderebilirsin.');
+      } finally {
+        setRemixBusy(false);
+      }
+      return;
+    }
+
+    if (!customPrompt.trim()) return;
+    const finalPrompt = allowFreeformMeme
+      ? `${customPrompt.trim()} [SERBEST MEME MODU: Marka şablonuna bağlı kalma, freeform_meme kullan]`
+      : customPrompt.trim();
+    await triggerWorkflow('publish.yml', finalPrompt);
+    setCustomPrompt('');
+    setAllowFreeformMeme(false);
+    setShowCustomForm(false);
+  };
+
+  const addPermanentDirective = async () => {
+    if (!data || !newDirective.trim()) return;
+    const next = [
+      {
+        id: `dir-${Date.now()}`,
+        instruction: newDirective.trim(),
+        createdAt: new Date().toISOString(),
+        active: true,
+      },
+      ...data.playbook.directives,
+    ];
+    setNewDirective('');
+    await patchPlaybook({ directives: next }, 'Direktif eklendi.');
+  };
+
+  const sendChat = async () => {
+    if (!chatInput.trim() || chatBusy) return;
+    const q = chatInput.trim();
+    setChatInput('');
+    setChatHistory((h) => [...h, { role: 'user', content: q }]);
+    setChatBusy(true);
+    try {
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: q, windowDays }),
+      });
+      const json = (await res.json()) as {
+        reply?: string;
+        proposedActions?: ProposedAction[];
+        error?: string;
+      };
+      setChatHistory((h) => [
+        ...h,
+        {
+          role: 'assistant',
+          content: json.reply || json.error || 'Yanıt alınamadı.',
+          actions: json.proposedActions || [],
+          appliedIdx: [],
+        },
+      ]);
+    } finally {
+      setChatBusy(false);
+    }
+  };
+
+  const applyChatAction = async (msgIdx: number, actionIdx: number, action: ProposedAction) => {
+    if (!data) return;
+    if (action.kind === 'set_paused') {
+      await patchPlaybook({ paused: action.paused }, action.label);
+    } else if (action.kind === 'set_daily_target') {
+      await patchPlaybook({ dailyPostTarget: action.dailyPostTarget }, action.label);
+    } else if (action.kind === 'set_autonomy_mode') {
+      await patchPlaybook({ autonomyMode: action.autonomyMode }, action.label);
+    } else if (action.kind === 'add_directive') {
+      const next = [
+        {
+          id: `dir-${Date.now()}`,
+          instruction: action.instruction,
+          createdAt: new Date().toISOString(),
+          active: true,
+        },
+        ...data.playbook.directives,
+      ];
+      await patchPlaybook({ directives: next }, 'Direktif eklendi.');
+    } else if (action.kind === 'add_critic_rule') {
+      const next: CriticRule[] = [
+        ...data.playbook.criticRules,
+        {
+          id: `rule-${Date.now()}`,
+          label: action.ruleLabel,
+          rule: action.rule,
+          enabled: true,
+          severity: 'hard',
+        },
+      ];
+      await patchPlaybook({ criticRules: next }, 'Editör kuralı eklendi.');
+    } else if (action.kind === 'trigger_video') {
+      await triggerWorkflow('publish.yml', action.prompt);
+    } else if (action.kind === 'trigger_trends') {
+      await triggerWorkflow('trends.yml');
+    }
+
+    setChatHistory((prev) =>
+      prev.map((m, i) =>
+        i === msgIdx ? { ...m, appliedIdx: [...(m.appliedIdx || []), actionIdx] } : m,
+      ),
+    );
+  };
+
+  if (loading && !data) {
+    return (
+      <div className="empty-state" style={{ paddingTop: 120 }}>
+        GrowthSide yükleniyor...
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="empty-state" style={{ paddingTop: 120 }}>
+        Panel verisi alınamadı.
+      </div>
+    );
+  }
+
+  const pb = data.playbook;
+  const failedCalls = data.telemetry.filter((t) => !t.ok).length;
+  const quotaPct = Math.min(100, (data.youtubeQuotaUsedToday / 10000) * 100);
+  const queuedCount = data.videos.filter((v) => v.status === 'queued').length;
+
+  // Latest metric snapshot & attribution count per video for deep numeric views
+  const latestMetricByVideo = new Map<string, MetricsSnapshot>();
+  for (const m of data.metrics) {
+    if (!latestMetricByVideo.has(m.videoId)) {
+      latestMetricByVideo.set(m.videoId, m);
+    }
+  }
+  const attrCountByVideo = new Map<string, number>();
+  for (const a of data.attributions) {
+    attrCountByVideo.set(a.videoId, (attrCountByVideo.get(a.videoId) || 0) + 1);
+  }
+
+  // Format-level numeric performance aggregation
+  const formatPerfRows = Object.entries(pb.formatWeights).map(([fmt, w]) => {
+    const vids = data.videos.filter((v) => v.plan.dna.format === fmt);
+    const snaps = vids
+      .map((v) => latestMetricByVideo.get(v.id))
+      .filter((m): m is MetricsSnapshot => Boolean(m));
+    const avgViews =
+      snaps.length > 0
+        ? Math.round(snaps.reduce((a, m) => a + m.views, 0) / snaps.length)
+        : 0;
+    const retSnaps = snaps.filter((m) => m.averageViewPercentage != null);
+    const avgRet =
+      retSnaps.length > 0
+        ? (
+            retSnaps.reduce((a, m) => a + (m.averageViewPercentage || 0), 0) /
+            retSnaps.length
+          ).toFixed(1)
+        : '—';
+    const attrs = vids.reduce((a, v) => a + (attrCountByVideo.get(v.id) || 0), 0);
+    return { fmt, weight: w.weight, count: vids.length, avgViews, avgRet, attrs };
+  });
+
+  const navItems: Array<{
+    id: TabId;
+    label: string;
+    short: string;
+    icon: React.ReactNode;
+    count?: number;
+  }> = [
+    { id: 'overview', label: 'Genel Bakış', short: 'Genel', icon: <IconGrid /> },
+    {
+      id: 'videos',
+      label: 'Videolar',
+      short: 'Videolar',
+      icon: <IconFilm />,
+      count: data.videos.length,
+    },
+    { id: 'playbook', label: 'Editör & Playbook', short: 'Playbook', icon: <IconSliders /> },
+    {
+      id: 'trends',
+      label: 'Gündem',
+      short: 'Gündem',
+      icon: <IconTrend />,
+      count: data.trends.filter((t) => t.status === 'pending').length,
+    },
+    { id: 'chat', label: 'Sohbet', short: 'Sohbet', icon: <IconChat /> },
+  ];
+
+  const title = PAGE_TITLE[tab];
+
+  return (
+    <div className="app-shell">
+      {/* Desktop Left Rail */}
+      <aside className="sidebar">
+        <div>
+          <div className="sidebar-brand">
+            <span className="brand-mark">
+              GrowthSide<i>.</i>
+            </span>
+            <button
+              className="btn btn-ghost btn-sm"
+              aria-label="Tema değiştir"
+              onClick={() => setTheme((t) => (t === 'obsidian' ? 'paper' : 'obsidian'))}
+            >
+              {theme === 'obsidian' ? <IconSun /> : <IconMoon />}
+            </button>
+          </div>
+
+          <nav className="nav-group">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-btn ${tab === item.id ? 'is-active' : ''}`}
+                onClick={() => setTab(item.id)}
+              >
+                <span className="nav-btn-left">
+                  {item.icon}
+                  <span>{item.label}</span>
+                </span>
+                {item.count !== undefined && item.count > 0 && (
+                  <span className="nav-count">{item.count}</span>
+                )}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        <div className="sidebar-foot">
+          <div className="row-wrap" style={{ justifyContent: 'space-between', padding: '0 4px' }}>
+            <span className="status-pill">
+              <span className={`dot ${pb.paused ? 'paused' : 'live'}`} />
+              {pb.paused ? 'Duraklatıldı' : '7/24 Aktif'}
+            </span>
+            <span className="meta-line">{data.storeMode}</span>
+          </div>
+
+          <button
+            className={`btn btn-sm ${pb.paused ? 'btn-primary' : 'btn-danger'}`}
+            style={{ width: '100%' }}
+            onClick={() =>
+              void patchPlaybook(
+                { paused: !pb.paused },
+                pb.paused ? 'Sistem aktifleştirildi.' : 'Sistem duraklatıldı.',
+              )
+            }
+          >
+            {pb.paused ? 'Sistemi Başlat' : 'Üretimi Duraklat'}
+          </button>
+
+          <a
+            className="btn btn-ghost btn-sm"
+            style={{ width: '100%', justifyContent: 'flex-start' }}
+            href="/api/export?format=md&days=14"
+          >
+            <IconDownload />
+            Analiz Paketi (.md)
+          </a>
+        </div>
+      </aside>
+
+      {/* Mobile Top Bar */}
+      <header className="mobile-bar">
+        <span className="brand-mark">
+          GrowthSide<i>.</i>
+        </span>
+        <div className="row-wrap">
+          <span className="status-pill">
+            <span className={`dot ${pb.paused ? 'paused' : 'live'}`} />
+            {pb.paused ? 'Duraklatıldı' : 'Aktif'}
+          </span>
+          <button
+            className="btn btn-ghost btn-sm"
+            aria-label="Tema değiştir"
+            onClick={() => setTheme((t) => (t === 'obsidian' ? 'paper' : 'obsidian'))}
+          >
+            {theme === 'obsidian' ? <IconSun /> : <IconMoon />}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="main-area">
+        <div className="main-inner">
+          <div className="page-header">
+            <h1 className="page-title">{title}</h1>
+
+            {tab === 'overview' && (
+              <div className="row-wrap">
+                <button
+                  className="btn"
+                  onClick={() => setShowCustomForm((s) => !s)}
+                >
+                  <IconPlus />
+                  Özel İstek
+                </button>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => void triggerWorkflow('publish.yml')}
+                >
+                  Video Üret
+                </button>
+              </div>
+            )}
+
+            {tab === 'trends' && (
+              <button
+                className="btn btn-primary"
+                onClick={() => void triggerWorkflow('trends.yml')}
+              >
+                Gündemi Tara
+              </button>
+            )}
+          </div>
+
+          {/* ---------------- TAB 1: OVERVIEW ---------------- */}
+          {tab === 'overview' && (
+            <div className="section-stack">
+              {showCustomForm && (
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Tek Seferlik Video İsteği</h2>
+                    <span className="meta-line">Metin veya Referans Video</span>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 12 }}>
+                    <input
+                      className="field"
+                      placeholder="Ör. Bu şakayı /odak masasına uygula (veya tek seferlik video fikri)"
+                      value={customPrompt}
+                      onChange={(e) => setCustomPrompt(e.target.value)}
+                    />
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime"
+                          style={{ display: 'none' }}
+                          onChange={(e) => {
+                            setRefVideoFile(e.target.files?.[0] || null);
+                            setRefBlueprint(null);
+                          }}
+                        />
+                        {refVideoFile ? `Video: ${refVideoFile.name}` : 'Referans Video Seç'}
+                      </label>
+
+                      <label
+                        className="row-wrap"
+                        style={{ fontSize: 12.5, color: 'var(--ink-2)', cursor: 'pointer' }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={allowFreeformMeme}
+                          onChange={(e) => setAllowFreeformMeme(e.target.checked)}
+                        />
+                        Serbest meme (tasarıma bağlı kalma)
+                      </label>
+
+                      <button
+                        className="btn btn-primary btn-sm"
+                        disabled={remixBusy}
+                        onClick={() => void submitOneOffRequest()}
+                      >
+                        {remixBusy
+                          ? 'Analiz ediliyor...'
+                          : refVideoFile
+                            ? 'Videoyu Analiz Et'
+                            : 'Üretime Gönder'}
+                      </button>
+                    </div>
+
+                    {refBlueprint && (
+                      <div className="quote-box" style={{ marginTop: 0 }}>
+                        <div className="meta-line" style={{ marginBottom: 4 }}>
+                          Referans: {refBlueprint.blueprint.fileName}
+                        </div>
+                        <div>
+                          <strong>Kanca:</strong> {refBlueprint.blueprint.hookMechanic}
+                        </div>
+                        <div>
+                          <strong>YKSide Uyarlaması:</strong>{' '}
+                          {refBlueprint.blueprint.yksideAdaptation}
+                        </div>
+                        <div className="row-wrap" style={{ marginTop: 10 }}>
+                          <button
+                            className="btn btn-primary btn-sm"
+                            onClick={async () => {
+                              await triggerWorkflow('publish.yml', refBlueprint.readyPrompt);
+                              setRefBlueprint(null);
+                              setCustomPrompt('');
+                              setAllowFreeformMeme(false);
+                              setShowCustomForm(false);
+                            }}
+                          >
+                            Bu Planla Video Üret
+                          </button>
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setRefBlueprint(null)}
+                          >
+                            İptal
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </section>
+              )}
+
+              {/* 4 KPI Tiles */}
+              <div className="kpi-grid">
+                <div className="kpi-tile">
+                  <span className="kpi-label">YouTube Kota</span>
+                  <span className="kpi-value">{data.youtubeQuotaUsedToday}</span>
+                  <div className="meter-track">
+                    <div className="meter-fill" style={{ width: `${quotaPct}%` }} />
+                  </div>
+                  <span className="kpi-sub">/ 10.000 günlük</span>
+                </div>
+
+                <div className="kpi-tile">
+                  <span className="kpi-label">Kayıtlı Video</span>
+                  <span className="kpi-value">{data.videos.length}</span>
+                  <span className="kpi-sub">{queuedCount} onay bekliyor</span>
+                </div>
+
+                <div className="kpi-tile">
+                  <span className="kpi-label">API Sağlığı</span>
+                  <span className="kpi-value">{data.telemetry.length}</span>
+                  <span
+                    className="kpi-sub"
+                    style={{ color: failedCalls > 0 ? 'var(--rose)' : 'var(--emerald)' }}
+                  >
+                    {failedCalls} hata kaydı
+                  </span>
+                </div>
+
+                <div className="kpi-tile">
+                  <span className="kpi-label">Site Dönüşümü</span>
+                  <span className="kpi-value">{data.attributions.length}</span>
+                  <span className="kpi-sub">?src=yt_* tıklama</span>
+                </div>
+              </div>
+
+              {/* Control & Export */}
+              <div className="split-2">
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Otonomi Modu</h2>
+                    <span className="meta-line">
+                      {pb.dailyPostTarget} hedef / maks {pb.maxDailyVideos}
+                    </span>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 14 }}>
+                    <div className="segmented" style={{ width: '100%' }}>
+                      {(
+                        [
+                          ['approval_required', 'Onay Kuyruğu'],
+                          ['hybrid', 'Hibrit'],
+                          ['full_auto', 'Tam Otonom'],
+                        ] as Array<[PlaybookState['autonomyMode'], string]>
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          className={`seg-btn ${pb.autonomyMode === mode ? 'is-active' : ''}`}
+                          onClick={() =>
+                            void patchPlaybook(
+                              { autonomyMode: mode },
+                              `Otonomi modu: ${label}`,
+                            )
+                          }
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                      {pb.autonomyMode === 'approval_required' &&
+                        'Videolar üretilir, sen Videolar sekmesinden onaylamadan YouTube’a yüklenmez.'}
+                      {pb.autonomyMode === 'hybrid' &&
+                        'Standart formatlar otomatik yayınlanır; gündem ve viral videolar onayına düşer.'}
+                      {pb.autonomyMode === 'full_auto' &&
+                        'Sistem 7/24 üretir, Editör’den geçirir ve günlük tavan içinde otomatik yayınlar.'}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Veri Dışa Aktarımı</h2>
+                    <div className="segmented">
+                      {(
+                        [
+                          [14, '14g'],
+                          [30, '30g'],
+                          [90, '90g'],
+                          [0, 'Tümü'],
+                        ] as Array<[number, string]>
+                      ).map(([d, lbl]) => (
+                        <button
+                          key={d}
+                          className={`seg-btn ${windowDays === d ? 'is-active' : ''}`}
+                          style={{ padding: '4px 9px', fontSize: 11.5 }}
+                          onClick={() => setWindowDays(d)}
+                        >
+                          {lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 14 }}>
+                    <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>
+                      Tüm video DNA&apos;ları, Editör yorumları, yorumlar ve API loglarını
+                      tek dosyada indirip harici modellere analiz ettir.
+                    </div>
+                    <div className="row-wrap">
+                      <a
+                        className="btn btn-primary btn-sm"
+                        href={`/api/export?format=md&days=${windowDays}`}
+                      >
+                        <IconDownload />
+                        Markdown (.md)
+                      </a>
+                      <a
+                        className="btn btn-sm"
+                        href={`/api/export?format=json&days=${windowDays}`}
+                      >
+                        <IconDownload />
+                        Ham JSON (.json)
+                      </a>
+                    </div>
+                  </div>
+                </section>
+              </div>
+
+              {/* Deep Numeric Format Performance Table */}
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Format Performans Tablosu</h2>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void triggerWorkflow('analyze.yml')}
+                  >
+                    Metrikleri Çek
+                  </button>
+                </div>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Format</th>
+                        <th className="num">Video</th>
+                        <th className="num">Ağırlık</th>
+                        <th className="num">Ort. İzlenme</th>
+                        <th className="num">Ort. %</th>
+                        <th className="num">Site Tıklama</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {formatPerfRows.map((row) => (
+                        <tr key={row.fmt}>
+                          <td className="mono" style={{ color: 'var(--ink)' }}>
+                            {row.fmt}
+                          </td>
+                          <td className="num">{row.count}</td>
+                          <td className="num">{row.weight.toFixed(2)}</td>
+                          <td className="num">{row.avgViews}</td>
+                          <td className="num">{row.avgRet === '—' ? '—' : `%${row.avgRet}`}</td>
+                          <td className="num">{row.attrs}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              {/* Deep API Telemetry Table */}
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">API Telemetri Kayıtları</h2>
+                  <span className="meta-line">Son {Math.min(12, data.telemetry.length)} çağrı</span>
+                </div>
+                {data.telemetry.length === 0 ? (
+                  <div className="empty-state">Henüz API telemetri kaydı yok.</div>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Servis</th>
+                          <th>İşlem</th>
+                          <th className="num">Token / Kota</th>
+                          <th className="num">Süre</th>
+                          <th className="num">Durum</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.telemetry.slice(0, 12).map((t) => (
+                          <tr key={t.id}>
+                            <td className="mono" style={{ color: 'var(--ink)' }}>
+                              {t.service}
+                            </td>
+                            <td className="mono">{t.operation}</td>
+                            <td className="num">
+                              {t.quotaUnits
+                                ? `${t.quotaUnits} kota`
+                                : t.promptTokens || t.outputTokens
+                                  ? `${t.promptTokens || 0}/${t.outputTokens || 0}`
+                                  : '—'}
+                            </td>
+                            <td className="num">{t.latencyMs}ms</td>
+                            <td className="num">
+                              <span
+                                style={{ color: t.ok ? 'var(--emerald)' : 'var(--rose)' }}
+                              >
+                                {t.ok ? 'OK' : t.errorMessage || 'HATA'}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+
+              {/* Run Logs */}
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Son Çalışma Kayıtları</h2>
+                  <span className="meta-line">{data.runs.length} kayıt</span>
+                </div>
+                {data.runs.length === 0 ? (
+                  <div className="empty-state">Henüz otomatik çalışma kaydı oluşmadı.</div>
+                ) : (
+                  <div className="list-divide">
+                    {data.runs.slice(0, 8).map((r) => (
+                      <div key={r.id} className="list-row">
+                        <div className="row-wrap">
+                          <span
+                            className={`dot ${
+                              r.status === 'success'
+                                ? 'live'
+                                : r.status === 'failed'
+                                  ? 'paused'
+                                  : 'warn'
+                            }`}
+                          />
+                          <span className="mono" style={{ fontSize: 12 }}>
+                            {r.workflow}
+                          </span>
+                          <span style={{ color: 'var(--ink-2)', fontSize: 13 }}>{r.summary}</span>
+                        </div>
+                        <span className="meta-line">{r.durationMs}ms</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ---------------- TAB 2: VIDEOS & COMMENTS ---------------- */}
+          {tab === 'videos' && (
+            <div className="section-stack">
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Video Kuyruğu & Arşiv</h2>
+                  <span className="meta-line">{data.videos.length} video</span>
+                </div>
+                {data.videos.length === 0 ? (
+                  <div className="empty-state">Henüz kaydedilmiş video yok.</div>
+                ) : (
+                  <div className="list-divide">
+                    {data.videos.map((v) => (
+                      <div
+                        key={v.id}
+                        className="list-row"
+                        style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                      >
+                        <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 14.5 }}>
+                              {v.plan.youtubeTitle}
+                            </div>
+                            <div className="meta-line" style={{ marginTop: 3 }}>
+                              {v.plan.dna.format} · {v.plan.dna.clarityLevel} · {v.slotKey}
+                            </div>
+                          </div>
+                          <span className="status-pill">
+                            <span
+                              className={`dot ${
+                                v.status === 'published'
+                                  ? 'live'
+                                  : v.status === 'rejected'
+                                    ? 'paused'
+                                    : 'warn'
+                              }`}
+                            />
+                            {v.status}
+                          </span>
+                        </div>
+
+                        {(() => {
+                          const m = latestMetricByVideo.get(v.id);
+                          const attrs = attrCountByVideo.get(v.id) || 0;
+                          if (!m && attrs === 0) return null;
+                          return (
+                            <div className="metric-strip">
+                              <span>
+                                İzlenme: <strong>{m?.views ?? 0}</strong>
+                              </span>
+                              <span>
+                                Ort. %:{' '}
+                                <strong>
+                                  {m?.averageViewPercentage != null
+                                    ? `%${m.averageViewPercentage}`
+                                    : '—'}
+                                </strong>
+                              </span>
+                              <span>
+                                Süre:{' '}
+                                <strong>
+                                  {m?.averageViewDurationSec != null
+                                    ? `${m.averageViewDurationSec}s`
+                                    : '—'}
+                                </strong>
+                              </span>
+                              <span>
+                                Beğeni: <strong>{m?.likes ?? 0}</strong>
+                              </span>
+                              <span>
+                                Yorum: <strong>{m?.commentsCount ?? 0}</strong>
+                              </span>
+                              <span>
+                                Abone: <strong>+{m?.subscribersGained ?? 0}</strong>
+                              </span>
+                              <span>
+                                Site Dönüşümü: <strong>{attrs}</strong>
+                              </span>
+                            </div>
+                          );
+                        })()}
+
+                        {v.plan.critic && (
+                          <div className="quote-box">
+                            <div className="meta-line" style={{ marginBottom: 4 }}>
+                              Editör · Doğallık {v.plan.critic.scores.naturalness} · Kanca{' '}
+                              {v.plan.critic.scores.hookPower} · Netlik {v.plan.critic.scores.clarity}{' '}
+                              · Marka {v.plan.critic.scores.brandFit}
+                            </div>
+                            &ldquo;{v.plan.critic.verdict}&rdquo;
+                          </div>
+                        )}
+
+                        <div className="row-wrap" style={{ marginTop: 6 }}>
+                          {v.status === 'queued' && (
+                            <>
+                              <button
+                                className="btn btn-primary btn-sm"
+                                onClick={() => void updateVideoStatus(v.id, 'approved')}
+                              >
+                                Onayla
+                              </button>
+                              <button
+                                className="btn btn-danger btn-sm"
+                                onClick={() => void updateVideoStatus(v.id, 'rejected')}
+                              >
+                                Reddet
+                              </button>
+                            </>
+                          )}
+                          <button
+                            className="btn btn-sm"
+                            onClick={() => void pinVideoFor3Days(v)}
+                          >
+                            3 Gün Sabitle
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Yorumlar</h2>
+                  <span className="meta-line">{data.comments.length} yorum</span>
+                </div>
+                {data.comments.length === 0 ? (
+                  <div className="empty-state">
+                    YouTube API bağlandığında yorumlar otomatik burada toplanır.
+                  </div>
+                ) : (
+                  <div className="list-divide">
+                    {data.comments.slice(0, 15).map((c) => (
+                      <div key={c.id} className="list-row">
+                        <div>
+                          <span style={{ fontWeight: 600 }}>{c.author}</span>
+                          <span style={{ color: 'var(--ink-2)', marginLeft: 8 }}>{c.text}</span>
+                        </div>
+                        <span className="meta-line">{c.likeCount} beğeni</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ---------------- TAB 3: CRITIC RULES & PLAYBOOK ---------------- */}
+          {tab === 'playbook' && (
+            <div className="section-stack">
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Editör Yönergeleri</h2>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => setShowRuleForm((s) => !s)}
+                  >
+                    <IconPlus />
+                    Kural Ekle
+                  </button>
+                </div>
+
+                {showRuleForm && (
+                  <div
+                    className="panel-body section-stack"
+                    style={{ borderBottom: '1px solid var(--line)', gap: 10 }}
+                  >
+                    <div className="split-2">
+                      <input
+                        className="field"
+                        placeholder="Kural başlığı (ör. Kısa Kanca)"
+                        value={newRuleLabel}
+                        onChange={(e) => setNewRuleLabel(e.target.value)}
+                      />
+                      <input
+                        className="field"
+                        placeholder="Editöre talimat (ör. İlk cümle en fazla 5 kelime)"
+                        value={newRuleText}
+                        onChange={(e) => setNewRuleText(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => {
+                          if (!newRuleLabel.trim() || !newRuleText.trim()) return;
+                          const next: CriticRule[] = [
+                            ...pb.criticRules,
+                            {
+                              id: `rule-${Date.now()}`,
+                              label: newRuleLabel.trim(),
+                              rule: newRuleText.trim(),
+                              enabled: true,
+                              severity: 'hard',
+                            },
+                          ];
+                          setNewRuleLabel('');
+                          setNewRuleText('');
+                          setShowRuleForm(false);
+                          void patchPlaybook({ criticRules: next }, 'Editör kuralı eklendi.');
+                        }}
+                      >
+                        Kaydet
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="list-divide">
+                  {pb.criticRules.map((rule) => (
+                    <div key={rule.id} className="list-row">
+                      <div style={{ flex: 1 }}>
+                        <div className="row-wrap" style={{ marginBottom: 4 }}>
+                          <span className={`dot ${rule.enabled ? 'live' : 'paused'}`} />
+                          <span style={{ fontWeight: 600 }}>{rule.label}</span>
+                          <span className="meta-line">{rule.severity}</span>
+                        </div>
+                        <div style={{ fontSize: 13, color: 'var(--ink-2)' }}>{rule.rule}</div>
+                      </div>
+                      <div className="row-wrap">
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => {
+                            const next = pb.criticRules.map((r) =>
+                              r.id === rule.id ? { ...r, enabled: !r.enabled } : r,
+                            );
+                            void patchPlaybook({ criticRules: next }, 'Kural güncellendi.');
+                          }}
+                        >
+                          {rule.enabled ? 'Kapat' : 'Aç'}
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => {
+                            const next = pb.criticRules.filter((r) => r.id !== rule.id);
+                            void patchPlaybook({ criticRules: next }, 'Kural silindi.');
+                          }}
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              <div className="split-2">
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Direktifler</h2>
+                    <span className="meta-line">Kalıcı 7/24 yön</span>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 12 }}>
+                    <div className="row-wrap">
+                      <input
+                        className="field"
+                        style={{ flex: 1 }}
+                        placeholder="Ör. Bu hafta /odak soru tahtasına odaklan"
+                        value={newDirective}
+                        onChange={(e) => setNewDirective(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void addPermanentDirective();
+                        }}
+                      />
+                      <button
+                        className="btn btn-primary btn-sm"
+                        onClick={() => void addPermanentDirective()}
+                      >
+                        Ekle
+                      </button>
+                    </div>
+                    {pb.directives.length === 0 ? (
+                      <div className="meta-line">Aktif direktif yok.</div>
+                    ) : (
+                      pb.directives.map((d) => (
+                        <div
+                          key={d.id}
+                          className="row-wrap"
+                          style={{
+                            justifyContent: 'space-between',
+                            padding: '10px 12px',
+                            borderRadius: 10,
+                            background: 'var(--bg-subtle)',
+                            border: '1px solid var(--line)',
+                          }}
+                        >
+                          <span style={{ fontSize: 13 }}>{d.instruction}</span>
+                          <button
+                            className="btn btn-ghost btn-sm"
+                            onClick={() =>
+                              void patchPlaybook(
+                                { directives: pb.directives.filter((x) => x.id !== d.id) },
+                                'Direktif kaldırıldı.',
+                              )
+                            }
+                          >
+                            Sil
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+
+                <section className="panel">
+                  <div className="panel-head">
+                    <h2 className="panel-title">Sakin Format Ağırlıkları</h2>
+                    <span className="meta-line">keşif %{Math.round(pb.exploreRatio * 100)}</span>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 14 }}>
+                    {Object.entries(pb.formatWeights).map(([k, v]) => (
+                      <div key={k}>
+                        <div
+                          className="row-wrap"
+                          style={{ justifyContent: 'space-between', marginBottom: 6 }}
+                        >
+                          <span className="mono" style={{ fontSize: 12 }}>
+                            {k}
+                          </span>
+                          <span className="meta-line">
+                            {v.weight.toFixed(2)} · %{Math.round(v.confidence * 100)} ({v.samples})
+                          </span>
+                        </div>
+                        <div className="meter-track">
+                          <div
+                            className="meter-fill"
+                            style={{ width: `${Math.min(100, (v.weight / 2) * 100)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              </div>
+
+              {/* Weekly Consolidated Learned Notes */}
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Öğrenilen Dersler (Haftalık · Maks 8)</h2>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => void triggerWorkflow('reflect.yml')}
+                  >
+                    Haftalık Analizi Çalıştır
+                  </button>
+                </div>
+                {pb.learnedNotes.length === 0 ? (
+                  <div className="empty-state">
+                    Henüz haftalık ders oluşmadı (en az 5 olgun video biriktiğinde otomatik güncellenir).
+                  </div>
+                ) : (
+                  <div className="list-divide">
+                    {pb.learnedNotes.map((n) => (
+                      <div key={n.id} className="list-row">
+                        <div style={{ flex: 1 }}>
+                          <div style={{ fontSize: 13.5 }}>{n.note}</div>
+                          <div className="meta-line" style={{ marginTop: 4 }}>
+                            güven %{Math.round(n.confidence * 100)} · {n.createdAt.slice(0, 10)}
+                          </div>
+                        </div>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() =>
+                            void patchPlaybook(
+                              { learnedNotes: pb.learnedNotes.filter((x) => x.id !== n.id) },
+                              'Ders silindi.',
+                            )
+                          }
+                        >
+                          Sil
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ---------------- TAB 4: TRENDS ---------------- */}
+          {tab === 'trends' && (
+            <section className="panel">
+              <div className="panel-head">
+                <h2 className="panel-title">Önerilen Gündem Köprüleri</h2>
+                <span className="meta-line">{data.trends.length} öneri</span>
+              </div>
+              {data.trends.length === 0 ? (
+                <div className="empty-state">
+                  Henüz gündem önerisi yok. Sağ üstten &ldquo;Gündemi Tara&rdquo;ya basabilirsin.
+                </div>
+              ) : (
+                <div className="list-divide">
+                  {data.trends.map((t) => (
+                    <div
+                      key={t.id}
+                      className="list-row"
+                      style={{ flexDirection: 'column', alignItems: 'stretch' }}
+                    >
+                      <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                        <span style={{ fontWeight: 600, fontSize: 15 }}>{t.rawTrend}</span>
+                        <span className="status-pill">{t.status}</span>
+                      </div>
+                      <div style={{ fontSize: 13.5, color: 'var(--ink-2)' }}>{t.bridgeAngle}</div>
+                      <div className="quote-box">Kanca: &ldquo;{t.sampleHook}&rdquo;</div>
+                      <div className="row-wrap" style={{ marginTop: 6 }}>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          onClick={() =>
+                            void triggerWorkflow(
+                              'publish.yml',
+                              `Gündem: ${t.rawTrend}. Köprü: ${t.bridgeAngle}. Kanca: ${t.sampleHook}`,
+                            )
+                          }
+                        >
+                          Bundan Video Üret
+                        </button>
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={async () => {
+                            await fetch('/api/trends', {
+                              method: 'PATCH',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ id: t.id, status: 'dismissed' }),
+                            });
+                            notify('Öneri geçildi.');
+                            await loadState();
+                          }}
+                        >
+                          Geç
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* ---------------- TAB 5: CHAT ---------------- */}
+          {tab === 'chat' && (
+            <section className="panel">
+              <div className="panel-head">
+                <h2 className="panel-title">Sohbet</h2>
+                <div className="segmented">
+                  {(
+                    [
+                      [14, '14g'],
+                      [30, '30g'],
+                      [90, '90g'],
+                      [0, 'Tümü'],
+                    ] as Array<[number, string]>
+                  ).map(([d, lbl]) => (
+                    <button
+                      key={d}
+                      className={`seg-btn ${windowDays === d ? 'is-active' : ''}`}
+                      style={{ padding: '4px 9px', fontSize: 11.5 }}
+                      onClick={() => setWindowDays(d)}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="chat-viewport">
+                {chatHistory.map((m, idx) => (
+                  <div key={idx} className={`chat-bubble ${m.role}`}>
+                    <div>{m.content}</div>
+                    {m.actions && m.actions.length > 0 && (
+                      <div
+                        className="section-stack"
+                        style={{ marginTop: 10, gap: 6 }}
+                      >
+                        {m.actions.map((act, aIdx) => {
+                          const done = m.appliedIdx?.includes(aIdx);
+                          return (
+                            <div
+                              key={aIdx}
+                              className="row-wrap"
+                              style={{
+                                justifyContent: 'space-between',
+                                padding: '8px 10px',
+                                borderRadius: 8,
+                                background: 'var(--surface)',
+                                border: '1px solid var(--line)',
+                              }}
+                            >
+                              <span style={{ fontSize: 12.5 }}>{act.label}</span>
+                              <button
+                                className="btn btn-primary btn-sm"
+                                disabled={done}
+                                onClick={() => void applyChatAction(idx, aIdx, act)}
+                              >
+                                {done ? 'Uygulandı' : 'Uygula'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <div
+                className="panel-body row-wrap"
+                style={{ borderTop: '1px solid var(--line)' }}
+              >
+                <input
+                  className="field"
+                  style={{ flex: 1 }}
+                  placeholder="Sor veya komut ver: ör. Günlük hedefi 1 yap, /odak videosu üret"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void sendChat();
+                  }}
+                />
+                <button
+                  className="btn btn-primary"
+                  disabled={chatBusy}
+                  onClick={() => void sendChat()}
+                >
+                  <IconSend />
+                  {chatBusy ? 'Yazıyor' : 'Gönder'}
+                </button>
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+
+      {/* Mobile Bottom Dock (PWA) */}
+      <nav className="mobile-dock" aria-label="Alt menü">
+        {navItems.map((item) => (
+          <button
+            key={item.id}
+            className={`dock-btn ${tab === item.id ? 'is-active' : ''}`}
+            onClick={() => setTab(item.id)}
+          >
+            {item.icon}
+            <span>{item.short}</span>
+          </button>
+        ))}
+      </nav>
+
+      {/* Floating Toast */}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  );
+}
