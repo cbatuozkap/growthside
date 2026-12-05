@@ -63,6 +63,7 @@ export function CommandCenter() {
   const [tab, setTab] = useState<TabId>('overview');
   const [theme, setTheme] = useState<'obsidian' | 'paper'>('obsidian');
   const [toast, setToast] = useState<string>('');
+  const [loadError, setLoadError] = useState<string>('');
   const [loading, setLoading] = useState(true);
 
   const [showCustomForm, setShowCustomForm] = useState(false);
@@ -125,6 +126,7 @@ export function CommandCenter() {
 
   const loadState = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await apiFetch('/api/state');
       if (res.status === 401 || res.status === 403) {
@@ -132,11 +134,16 @@ export function CommandCenter() {
         setData(null);
         return;
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const body = await res.text();
+        throw new Error(`HTTP ${res.status}: ${body.slice(0, 300)}`);
+      }
       setNeedsLogin(false);
       setData((await res.json()) as PanelStateResponse);
     } catch (err) {
-      notify(`Veri alınamadı: ${err instanceof Error ? err.message : String(err)}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      setLoadError(msg);
+      notify(`Veri alınamadı: ${msg}`);
     } finally {
       setLoading(false);
     }
@@ -447,8 +454,28 @@ export function CommandCenter() {
 
   if (!data) {
     return (
-      <div className="empty-state" style={{ paddingTop: 120 }}>
-        Panel verisi alınamadı.
+      <div className="empty-state section-stack" style={{ paddingTop: 100, alignItems: 'center' }}>
+        <div>Panel verisi alınamadı.</div>
+        {loadError && (
+          <div className="quote-box mono" style={{ maxWidth: 640, textAlign: 'left' }}>
+            {loadError}
+          </div>
+        )}
+        <div className="row-wrap">
+          <button className="btn btn-primary btn-sm" onClick={() => void loadState()}>
+            Tekrar Dene
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              sessionStorage.removeItem('gs_token');
+              setAuthToken('');
+              setNeedsLogin(true);
+            }}
+          >
+            Tekrar Giriş Yap
+          </button>
+        </div>
       </div>
     );
   }
