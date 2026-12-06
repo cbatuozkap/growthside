@@ -233,3 +233,55 @@ export function pickNonRepeatingAudio(
   );
   return { file: chosen, nextHistory };
 }
+
+/**
+ * Selects a clean, human-readable official URL for a YouTube Short description
+ * based on the video's format, scenes, and featureFocus (no ugly `?src=` tracking params).
+ */
+export function resolveVideoDescriptionLink(
+  plan: Pick<import('./types').DynamicVideoPlan, 'dna' | 'slides'>,
+  brand: Pick<import('./types').BrandConfig, 'domain' | 'links'>,
+): string {
+  const home = brand.links?.home || `https://www.${brand.domain}/`;
+  const odak = brand.links?.odak || home;
+  const extension = brand.links?.extension || home;
+
+  const slideKinds = new Set(plan.slides.map((s) => s.kind));
+  const textSignal = `${plan.dna.topic} ${plan.dna.featureFocus.join(' ')}`.toLocaleLowerCase('tr-TR');
+
+  const hasOdakScene = slideKinds.has('odak_room') || slideKinds.has('whiteboard_sync');
+  const hasExtensionScene = slideKinds.has('browser_journey') || slideKinds.has('capsule_swipe');
+
+  const hasOdakText = /\b(odak|çalışma oda|calisma oda|whiteboard|beyaz tahta|ortak tahta|pomodoro|birlikte çalış)\b/i.test(
+    textSignal,
+  );
+  const hasExtensionText =
+    /\b(chrome|eklenti|extension|yeni sekme|newtab|kapsül|kapsul|yan panel|side panel|tarayıcı|tarayici)\b/i.test(
+      textSignal,
+    );
+
+  // Mixed ecosystem showcase -> clean homepage
+  if (plan.dna.format === 'ecosystem_showcase' || (hasOdakScene && hasExtensionScene)) {
+    return home;
+  }
+
+  // Odak / Focus rooms focused video
+  if (plan.dna.format === 'odak_story' || (hasOdakScene && !hasExtensionScene)) {
+    return odak;
+  }
+
+  // Chrome Extension focused video
+  if (hasExtensionScene && !hasOdakScene) {
+    return extension;
+  }
+
+  // Fallback to featureFocus/topic keywords when using generic slides (statement/quiz/steps/contrast)
+  if (hasOdakText && !hasExtensionText) {
+    return odak;
+  }
+  if (hasExtensionText && !hasOdakText) {
+    return extension;
+  }
+
+  return home;
+}

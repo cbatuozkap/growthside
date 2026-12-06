@@ -2,6 +2,11 @@
   "id": "ykside",
   "name": "YKSide.",
   "domain": "ykside.com.tr",
+  "links": {
+    "home": "https://www.ykside.com.tr/",
+    "odak": "https://www.ykside.com.tr/odak",
+    "extension": "https://chromewebstore.google.com/detail/ykside/knnebafmhmlmfjbbhlcloeeaemoelnjp"
+  },
   "tagline": "Video bi yana, YKSide bi yana.",
   "closingCta": "Denemelisin.",
   "colors": {

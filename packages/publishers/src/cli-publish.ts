@@ -10,6 +10,7 @@ import {
   getActiveScheduleOverride,
   loadBrand,
   loadEnv,
+  resolveVideoDescriptionLink,
 } from '@growthside/core';
 import { createYouTubePublisher } from './youtube';
 
@@ -83,6 +84,7 @@ async function main() {
     | 'unlisted'
     | 'public';
 
+  const descriptionLink = resolveVideoDescriptionLink(plan, brand);
   const uploaded = await yt.uploadShort({
     videoId,
     filePath: mp4Path,
@@ -90,6 +92,7 @@ async function main() {
     privacyStatus: privacy,
     publishAt: resolvedPublishAt,
     attributionDomain: brand.domain,
+    descriptionLink,
   });
 
   const record: VideoRecord = {

@@ -95,7 +95,66 @@ test('LocalJsonStore enforces slotKey idempotency, tracks YouTube quota, and bui
 import {
   computeNextScheduledPublishAt,
   pickNonRepeatingAudio,
+  resolveVideoDescriptionLink,
 } from '../src/index';
+
+test('resolveVideoDescriptionLink picks clean topic-appropriate URLs without tracking params', () => {
+  const brand = {
+    domain: 'ykside.com.tr',
+    links: {
+      home: 'https://www.ykside.com.tr/',
+      odak: 'https://www.ykside.com.tr/odak',
+      extension: 'https://chromewebstore.google.com/detail/ykside/knnebafmhmlmfjbbhlcloeeaemoelnjp',
+    },
+  };
+  const baseDna = {
+    id: 'v1',
+    createdAt: new Date().toISOString(),
+    clarityLevel: 'zero_context' as const,
+    theme: 'night' as const,
+    hookType: 'visual_reveal' as const,
+    targetEmotion: 'focus' as const,
+    estimatedDurationSec: 18,
+    hypothesis: 'h',
+    isEvergreenRepost: false,
+  };
+
+  // Odak room video -> /odak
+  assert.equal(
+    resolveVideoDescriptionLink(
+      {
+        dna: { ...baseDna, format: 'odak_story', topic: 'Gece odak odası', featureFocus: ['Odak odası'] },
+        slides: [{ kind: 'odak_room', durationSec: 5, theme: 'night', roomName: 'Gece', headline: 'x', ambientLabel: 'yağmur', hostName: 'Ece', hostTask: 'TYT Mat', friendName: 'Mert', nudgeAction: true }],
+      },
+      brand,
+    ),
+    brand.links.odak,
+  );
+
+  // Chrome extension video -> Chrome Web Store
+  assert.equal(
+    resolveVideoDescriptionLink(
+      {
+        dna: { ...baseDna, format: 'zero_context_walkthrough', topic: 'Yeni sekme', featureFocus: ['Chrome eklentisi'] },
+        slides: [{ kind: 'browser_journey', durationSec: 6, theme: 'day', eyebrow: 'x', headline: 'y', tabs: [] }],
+      },
+      brand,
+    ),
+    brand.links.extension,
+  );
+
+  // Mixed ecosystem showcase -> homepage
+  assert.equal(
+    resolveVideoDescriptionLink(
+      {
+        dna: { ...baseDna, format: 'ecosystem_showcase', topic: 'YKSide ekosistem', featureFocus: ['Genel'] },
+        slides: [{ kind: 'statement', durationSec: 4, theme: 'night', headline: 'YKSide' }],
+      },
+      brand,
+    ),
+    brand.links.home,
+  );
+});
 
 test('computeNextScheduledPublishAt picks weekend slots on Saturday/Sunday in Turkey time', () => {
   // 2026-12-05 is Saturday. 07:00 UTC = 10:00 Turkey time (before 11:00 weekend slot)

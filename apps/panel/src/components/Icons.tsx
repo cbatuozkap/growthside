@@ -81,3 +81,17 @@ export const IconPlus: React.FC<IconProps> = ({ size = 15 }) => (
     <path d="M12 5v14M5 12h14" />
   </svg>
 );
+
+export const IconExternalLink: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg {...base(size)}>
+    <path d="M15 4h5v5" />
+    <path d="M10 14L20 4" />
+    <path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5" />
+  </svg>
+);
+
+export const IconChevronDown: React.FC<IconProps> = ({ size = 14 }) => (
+  <svg {...base(size)}>
+    <path d="M6 9l6 6 6-6" />
+  </svg>
+);

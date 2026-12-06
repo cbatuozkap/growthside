@@ -13,10 +13,17 @@ export type ThemeMode = 'day' | 'night' | 'day_to_night';
 
 export type PlatformId = 'youtube' | 'instagram' | 'tiktok';
 
+export interface BrandLinks {
+  home: string;
+  odak?: string;
+  extension?: string;
+}
+
 export interface BrandConfig {
   id: string;
   name: string;
   domain: string;
+  links?: BrandLinks;
   tagline: string;
   closingCta: string;
   colors: {

@@ -49,8 +49,8 @@ export class YouTubePublisher implements PublisherAdapter {
     const token = await this.getAccessToken();
     const videoBytes = fs.readFileSync(req.filePath);
 
-    const attributionUrl = `https://${req.attributionDomain}/?src=yt_${encodeURIComponent(req.videoId)}`;
-    const description = `${req.plan.youtubeDescription}\n\n${attributionUrl}\n${req.plan.hashtags.join(' ')}`.trim();
+    const cleanLink = req.descriptionLink || `https://www.${req.attributionDomain}/`;
+    const description = `${req.plan.youtubeDescription}\n\n${cleanLink}\n\n${req.plan.hashtags.join(' ')}`.trim();
 
     const statusPayload: Record<string, unknown> = req.publishAt
       ? {

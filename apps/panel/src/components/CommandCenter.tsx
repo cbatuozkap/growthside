@@ -5,6 +5,7 @@ import type {
   ApiTelemetryEvent,
   AttributionEvent,
   CriticRule,
+  DynamicSlide,
   MetricsSnapshot,
   PlaybookState,
   ReferenceVideoBlueprint,
@@ -13,9 +14,12 @@ import type {
   VideoComment,
   VideoRecord,
 } from '@growthside/core';
+import { resolveVideoDescriptionLink } from '@growthside/core/defaults';
 import {
   IconChat,
+  IconChevronDown,
   IconDownload,
+  IconExternalLink,
   IconFilm,
   IconGrid,
   IconMoon,
@@ -61,6 +65,84 @@ const PAGE_TITLE: Record<TabId, string> = {
   chat: 'Sohbet',
 };
 
+const YKSIDE_BRAND_LINKS = {
+  domain: 'ykside.com.tr',
+  links: {
+    home: 'https://www.ykside.com.tr/',
+    odak: 'https://www.ykside.com.tr/odak',
+    extension: 'https://chromewebstore.google.com/detail/ykside/knnebafmhmlmfjbbhlcloeeaemoelnjp',
+  },
+};
+
+const FORMAT_LABELS: Record<string, string> = {
+  text_motion: 'Tipografi / Kanca',
+  mini_quiz: 'Mini Soru',
+  zero_context_walkthrough: 'Sıfırdan Akış',
+  odak_story: 'Odak Odası',
+  ecosystem_showcase: 'Ekosistem Vitrini',
+  trend_bridge: 'Gündem Köprüsü',
+  sharp_contrast: 'Keskin Karşılaştırma',
+};
+
+function formatTrDateTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function getVideoStatusBadge(v: VideoRecord): { label: string; dot: 'live' | 'warn' | 'paused' } {
+  if (v.status === 'published') {
+    if (v.scheduledFor && Date.parse(v.scheduledFor) > Date.now()) {
+      return { label: `Planlandı · ${formatTrDateTime(v.scheduledFor)}`, dot: 'warn' };
+    }
+    return { label: 'Yayında', dot: 'live' };
+  }
+  if (v.status === 'queued') return { label: 'Onay Bekliyor', dot: 'warn' };
+  if (v.status === 'approved') return { label: 'Onaylandı', dot: 'live' };
+  if (v.status === 'rejected') return { label: 'Reddedildi', dot: 'paused' };
+  return { label: 'Hata', dot: 'paused' };
+}
+
+function getLinkBadgeLabel(url: string): string {
+  if (url.includes('chromewebstore.google.com')) return 'Chrome Web Store';
+  if (url.includes('/odak')) return 'ykside.com.tr/odak';
+  return 'ykside.com.tr';
+}
+
+function summarizeSlide(s: DynamicSlide): { tag: string; text: string } {
+  switch (s.kind) {
+    case 'statement':
+      return { tag: 'Metin', text: s.headline };
+    case 'quiz':
+      return { tag: 'Soru', text: `${s.question} (${s.optionA} / ${s.optionB})` };
+    case 'steps':
+      return { tag: 'Adımlar', text: `${s.title} (${s.steps.length} adım)` };
+    case 'browser_journey':
+      return { tag: 'Tarayıcı', text: `${s.headline} (${s.tabs.length} sekme)` };
+    case 'odak_room':
+      return { tag: 'Odak Odası', text: `${s.roomName} — ${s.headline}` };
+    case 'whiteboard_sync':
+      return { tag: 'Tahta', text: `${s.headline} — ${s.annotationText}` };
+    case 'chat_hook':
+      return { tag: 'Mesaj', text: s.messages.map((m) => m.text).join(' / ') };
+    case 'split_contrast':
+      return { tag: 'Karşılaştırma', text: `${s.badLabel} → ${s.goodLabel}` };
+    case 'capsule_swipe':
+      return { tag: 'Kapsül', text: `${s.headline} (${s.cardTopic})` };
+    case 'freeform_meme':
+      return { tag: 'Serbest', text: s.topCaption };
+    case 'closing':
+      return { tag: 'Kapanış', text: `${s.cta} · ${s.eyebrow}` };
+  }
+}
+
 export function CommandCenter() {
   const [data, setData] = useState<PanelStateResponse | null>(null);
   const [authToken, setAuthToken] = useState<string>('');
@@ -95,6 +177,7 @@ export function CommandCenter() {
   } | null>(null);
   const [remixBusy, setRemixBusy] = useState(false);
   const [windowDays, setWindowDays] = useState<number>(14);
+  const [expandedVideoId, setExpandedVideoId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatHistory, setChatHistory] = useState<
@@ -1103,40 +1186,62 @@ export function CommandCenter() {
                   <div className="empty-state">Henüz kaydedilmiş video yok.</div>
                 ) : (
                   <div className="list-divide">
-                    {data.videos.map((v) => (
-                      <div
-                        key={v.id}
-                        className="list-row"
-                        style={{ flexDirection: 'column', alignItems: 'stretch' }}
-                      >
-                        <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 14.5 }}>
-                              {v.plan.youtubeTitle}
-                            </div>
-                            <div className="meta-line" style={{ marginTop: 3 }}>
-                              {v.plan.dna.format} · {v.plan.dna.clarityLevel} · {v.slotKey}
-                            </div>
-                          </div>
-                          <span className="status-pill">
-                            <span
-                              className={`dot ${
-                                v.status === 'published'
-                                  ? 'live'
-                                  : v.status === 'rejected'
-                                    ? 'paused'
-                                    : 'warn'
-                              }`}
-                            />
-                            {v.status}
-                          </span>
-                        </div>
+                    {data.videos.map((v) => {
+                      const badge = getVideoStatusBadge(v);
+                      const cleanLink = resolveVideoDescriptionLink(v.plan, YKSIDE_BRAND_LINKS);
+                      const totalSec = v.plan.slides.reduce((s, sl) => s + sl.durationSec, 0);
+                      const ytShortsUrl = v.externalVideoId
+                        ? `https://youtube.com/shorts/${v.externalVideoId}`
+                        : null;
+                      const ytStudioUrl = v.externalVideoId
+                        ? `https://studio.youtube.com/video/${v.externalVideoId}/edit`
+                        : null;
+                      const isExpanded = expandedVideoId === v.id;
+                      const m = latestMetricByVideo.get(v.id);
+                      const attrs = attrCountByVideo.get(v.id) || 0;
 
-                        {(() => {
-                          const m = latestMetricByVideo.get(v.id);
-                          const attrs = attrCountByVideo.get(v.id) || 0;
-                          if (!m && attrs === 0) return null;
-                          return (
+                      return (
+                        <div
+                          key={v.id}
+                          className="list-row"
+                          style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}
+                        >
+                          <div
+                            className="row-wrap"
+                            style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}
+                          >
+                            <div style={{ flex: 1, minWidth: 220 }}>
+                              <div style={{ fontWeight: 600, fontSize: 15, lineHeight: 1.35 }}>
+                                {ytShortsUrl ? (
+                                  <a
+                                    href={ytShortsUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    style={{
+                                      color: 'var(--ink)',
+                                      textDecoration: 'none',
+                                    }}
+                                  >
+                                    {v.plan.youtubeTitle}
+                                  </a>
+                                ) : (
+                                  v.plan.youtubeTitle
+                                )}
+                              </div>
+                              <div className="meta-line" style={{ marginTop: 4 }}>
+                                {FORMAT_LABELS[v.plan.dna.format] || v.plan.dna.format} · ~
+                                {Math.round(totalSec)}s · {v.plan.slides.length} sahne · Link:{' '}
+                                {getLinkBadgeLabel(cleanLink)}
+                                {v.plan.audioFile ? ` · Ses: ${v.plan.audioFile}` : ''}
+                              </div>
+                            </div>
+                            <span className="status-pill">
+                              <span className={`dot ${badge.dot}`} />
+                              {badge.label}
+                            </span>
+                          </div>
+
+                          {(m || attrs > 0) && (
                             <div className="metric-strip">
                               <span>
                                 İzlenme: <strong>{m?.views ?? 0}</strong>
@@ -1166,50 +1271,159 @@ export function CommandCenter() {
                               <span>
                                 Abone: <strong>+{m?.subscribersGained ?? 0}</strong>
                               </span>
-                              <span>
-                                Site Dönüşümü: <strong>{attrs}</strong>
-                              </span>
                             </div>
-                          );
-                        })()}
-
-                        {v.plan.critic && (
-                          <div className="quote-box">
-                            <div className="meta-line" style={{ marginBottom: 4 }}>
-                              Editör · Doğallık {v.plan.critic.scores.naturalness} · Kanca{' '}
-                              {v.plan.critic.scores.hookPower} · Netlik {v.plan.critic.scores.clarity}{' '}
-                              · Marka {v.plan.critic.scores.brandFit}
-                            </div>
-                            &ldquo;{v.plan.critic.verdict}&rdquo;
-                          </div>
-                        )}
-
-                        <div className="row-wrap" style={{ marginTop: 6 }}>
-                          {v.status === 'queued' && (
-                            <>
-                              <button
-                                className="btn btn-primary btn-sm"
-                                onClick={() => void updateVideoStatus(v.id, 'approved')}
-                              >
-                                Onayla
-                              </button>
-                              <button
-                                className="btn btn-danger btn-sm"
-                                onClick={() => void updateVideoStatus(v.id, 'rejected')}
-                              >
-                                Reddet
-                              </button>
-                            </>
                           )}
-                          <button
-                            className="btn btn-sm"
-                            onClick={() => void pinVideoFor3Days(v)}
-                          >
-                            3 Gün Sabitle
-                          </button>
+
+                          {v.plan.critic && (
+                            <div className="quote-box">
+                              <div className="meta-line" style={{ marginBottom: 4 }}>
+                                Editör · Doğallık {v.plan.critic.scores.naturalness} · Kanca{' '}
+                                {v.plan.critic.scores.hookPower} · Netlik{' '}
+                                {v.plan.critic.scores.clarity} · Marka{' '}
+                                {v.plan.critic.scores.brandFit}
+                              </div>
+                              &ldquo;{v.plan.critic.verdict}&rdquo;
+                            </div>
+                          )}
+
+                          <div className="row-wrap" style={{ gap: 8 }}>
+                            {ytShortsUrl && (
+                              <a
+                                href={ytShortsUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-primary btn-sm"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                <IconExternalLink />
+                                YouTube&apos;da Aç
+                              </a>
+                            )}
+                            {ytStudioUrl && (
+                              <a
+                                href={ytStudioUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-sm"
+                                style={{ textDecoration: 'none' }}
+                              >
+                                Studio&apos;da Düzenle
+                              </a>
+                            )}
+                            <button
+                              className="btn btn-sm"
+                              onClick={() =>
+                                setExpandedVideoId(isExpanded ? null : v.id)
+                              }
+                            >
+                              <IconChevronDown />
+                              {isExpanded
+                                ? 'Senaryoyu Gizle'
+                                : `Senaryoyu Gör (${v.plan.slides.length})`}
+                            </button>
+                            {v.status === 'queued' && (
+                              <>
+                                <button
+                                  className="btn btn-primary btn-sm"
+                                  onClick={() => void updateVideoStatus(v.id, 'approved')}
+                                >
+                                  Onayla
+                                </button>
+                                <button
+                                  className="btn btn-danger btn-sm"
+                                  onClick={() => void updateVideoStatus(v.id, 'rejected')}
+                                >
+                                  Reddet
+                                </button>
+                              </>
+                            )}
+                            <button
+                              className="btn btn-sm"
+                              onClick={() => void pinVideoFor3Days(v)}
+                            >
+                              3 Gün Sabitle
+                            </button>
+                          </div>
+
+                          {isExpanded && (
+                            <div
+                              className="quote-box"
+                              style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 10,
+                                marginTop: 2,
+                              }}
+                            >
+                              <div>
+                                <div className="meta-line" style={{ marginBottom: 3 }}>
+                                  HİPOTEZ
+                                </div>
+                                <div style={{ fontSize: 13, color: 'var(--ink)' }}>
+                                  {v.plan.dna.hypothesis}
+                                </div>
+                              </div>
+
+                              <div>
+                                <div className="meta-line" style={{ marginBottom: 4 }}>
+                                  SAHNE AKIŞI
+                                </div>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                                  {v.plan.slides.map((sl, idx) => {
+                                    const sum = summarizeSlide(sl);
+                                    return (
+                                      <div
+                                        key={idx}
+                                        style={{
+                                          fontSize: 12.5,
+                                          display: 'flex',
+                                          gap: 8,
+                                          alignItems: 'baseline',
+                                        }}
+                                      >
+                                        <span className="mono" style={{ color: 'var(--ink-3)', minWidth: 32 }}>
+                                          {idx + 1}. ({sl.durationSec}s)
+                                        </span>
+                                        <span
+                                          className="mono"
+                                          style={{ color: 'var(--accent)', minWidth: 88 }}
+                                        >
+                                          {sum.tag}
+                                        </span>
+                                        <span style={{ color: 'var(--ink-2)' }}>{sum.text}</span>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div>
+                                <div className="meta-line" style={{ marginBottom: 3 }}>
+                                  AÇIKLAMA & LİNK
+                                </div>
+                                <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>
+                                  {v.plan.youtubeDescription}
+                                </div>
+                                <a
+                                  href={cleanLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="mono"
+                                  style={{
+                                    display: 'inline-block',
+                                    marginTop: 4,
+                                    fontSize: 12,
+                                    color: 'var(--accent)',
+                                  }}
+                                >
+                                  {cleanLink}
+                                </a>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </section>

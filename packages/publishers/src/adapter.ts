@@ -12,6 +12,7 @@ export interface UploadRequest {
   privacyStatus: 'private' | 'unlisted' | 'public';
   publishAt?: string; // ISO-8601 UTC timestamp for YouTube scheduled publishing
   attributionDomain: string;
+  descriptionLink?: string; // Clean official URL tailored to the video topic
 }
 
 export interface UploadResult {
