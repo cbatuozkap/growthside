@@ -28,11 +28,14 @@ export interface GeneratePlanOptions {
 
 function listAvailableAudioFiles(): string[] {
   const audioDir = path.join(REPO_ROOT, 'packages/studio/public/audio');
-  if (!fs.existsSync(audioDir)) return [];
-  return fs
-    .readdirSync(audioDir)
-    .filter((f) => /\.(wav|mp3|m4a|ogg)$/i.test(f))
-    .sort();
+  const tracks = fs.existsSync(audioDir)
+    ? fs
+        .readdirSync(audioDir)
+        .filter((f) => /\.(mp3|m4a|ogg)$/i.test(f))
+        .sort()
+    : [];
+  // Include clean silent & subtle UI-transition SFX modes alongside real royalty-free MP3s
+  return [...tracks, 'sfx_transitions', 'silent'];
 }
 
 export async function generateApprovedVideoPlan(
@@ -150,7 +153,10 @@ Sadece aşağıdaki JSON şemasını döndür:
   const pickedAudio = pickNonRepeatingAudio(audioFiles, playbook.lastUsedAudioIds, 15);
   if (pickedAudio) {
     plan.audioFile = pickedAudio.file;
-    plan.audioStartOffsetSec = Math.floor(Math.random() * 6);
+    plan.audioStartOffsetSec =
+      pickedAudio.file === 'silent' || pickedAudio.file === 'sfx_transitions'
+        ? 0
+        : Math.floor(Math.random() * 5);
     playbook.lastUsedAudioIds = pickedAudio.nextHistory;
     await store.savePlaybook(playbook);
   }

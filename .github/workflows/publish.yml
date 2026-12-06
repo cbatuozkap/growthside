@@ -46,7 +46,7 @@ jobs:
             npx tsx packages/publishers/src/cli-preflight.ts --slot="${{ github.run_number }}"
           fi
 
-      - name: Generate audio mood catalog
+      - name: Ensure clean UI micro-SFX assets
         if: steps.preflight.outputs.should_run == 'true'
         run: npm run studio:audio
 

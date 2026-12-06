@@ -502,12 +502,48 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({
     extrapolateRight: 'clamp',
   });
 
-  const resolvedAudio = audioFile ? `audio/${audioFile}` : 'showcase-audio.wav';
+  const isSilent = !audioFile || audioFile === 'silent' || audioFile === 'none';
+  const isSfxOnly = audioFile === 'sfx_transitions';
+  const hasMusicTrack = !isSilent && !isSfxOnly;
   const startFromFrame = Math.max(0, Math.round(audioStartOffsetSec * fps));
+
+  const fadeInFrames = Math.round(fps * 0.5);
+  const fadeOutFrames = Math.round(fps * 1.0);
 
   return (
     <AbsoluteFill style={{ backgroundColor: DAY.bg, overflow: 'hidden' }}>
-      <Audio src={staticFile(resolvedAudio)} startFrom={startFromFrame} volume={0.45} />
+      {hasMusicTrack && (
+        <Audio
+          src={staticFile(`audio/${audioFile}`)}
+          startFrom={startFromFrame}
+          volume={(f) => {
+            const fadeIn = interpolate(f, [0, fadeInFrames], [0, 1], {
+              extrapolateLeft: 'clamp',
+              extrapolateRight: 'clamp',
+            });
+            const fadeOut = interpolate(
+              f,
+              [Math.max(fadeInFrames + 1, durationInFrames - fadeOutFrames), durationInFrames],
+              [1, 0],
+              { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
+            );
+            return 0.26 * fadeIn * fadeOut;
+          }}
+        />
+      )}
+      {isSfxOnly &&
+        segments.map(({ slide, from }, idx) => (
+          <Sequence key={`sfx-${idx}`} from={from} durationInFrames={15}>
+            <Audio
+              src={staticFile(
+                slide.kind === 'closing' || slide.kind === 'quiz'
+                  ? 'sfx/ui-chime.wav'
+                  : 'sfx/ui-tap.wav',
+              )}
+              volume={0.45}
+            />
+          </Sequence>
+        ))}
       {segments.map(({ slide, from, dur }, idx) => (
         <Sequence key={idx} from={from} durationInFrames={dur}>
           {slide.kind === 'statement' && (

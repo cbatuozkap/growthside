@@ -1232,7 +1232,15 @@ export function CommandCenter() {
                                 {FORMAT_LABELS[v.plan.dna.format] || v.plan.dna.format} · ~
                                 {Math.round(totalSec)}s · {v.plan.slides.length} sahne · Link:{' '}
                                 {getLinkBadgeLabel(cleanLink)}
-                                {v.plan.audioFile ? ` · Ses: ${v.plan.audioFile}` : ''}
+                                {v.plan.audioFile
+                                  ? ` · Ses: ${
+                                      v.plan.audioFile === 'silent'
+                                        ? 'Sessiz'
+                                        : v.plan.audioFile === 'sfx_transitions'
+                                          ? 'UI Ses Efekti'
+                                          : v.plan.audioFile
+                                    }`
+                                  : ''}
                               </div>
                             </div>
                             <span className="status-pill">

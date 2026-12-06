@@ -1,8 +1,10 @@
 import fs from 'node:fs';
-import type {
-  MetricsSnapshot,
-  StateStore,
-  VideoComment,
+import path from 'node:path';
+import {
+  REPO_ROOT,
+  type MetricsSnapshot,
+  type StateStore,
+  type VideoComment,
 } from '@growthside/core';
 import type { PublisherAdapter, UploadRequest, UploadResult } from './adapter';
 
@@ -50,7 +52,22 @@ export class YouTubePublisher implements PublisherAdapter {
     const videoBytes = fs.readFileSync(req.filePath);
 
     const cleanLink = req.descriptionLink || `https://www.${req.attributionDomain}/`;
-    const description = `${req.plan.youtubeDescription}\n\n${cleanLink}\n\n${req.plan.hashtags.join(' ')}`.trim();
+    let musicCredit = '';
+    if (req.plan.audioFile && req.plan.audioFile !== 'silent' && req.plan.audioFile !== 'sfx_transitions') {
+      try {
+        const creditsPath = path.join(REPO_ROOT, 'packages/studio/public/audio/credits.json');
+        if (fs.existsSync(creditsPath)) {
+          const credits = JSON.parse(fs.readFileSync(creditsPath, 'utf8')) as Record<string, string>;
+          if (credits[req.plan.audioFile]) {
+            musicCredit = `\n\nMüzik: ${credits[req.plan.audioFile]}`;
+          }
+        }
+      } catch {
+        // Ignore missing/unreadable credits manifest
+      }
+    }
+    const description =
+      `${req.plan.youtubeDescription}\n\n${cleanLink}\n\n${req.plan.hashtags.join(' ')}${musicCredit}`.trim();
 
     const statusPayload: Record<string, unknown> = req.publishAt
       ? {
