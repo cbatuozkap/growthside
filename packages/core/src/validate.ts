@@ -10,6 +10,11 @@ const VALID_SLIDE_KINDS = new Set([
   'quiz',
   'steps',
   'browser_journey',
+  'odak_room',
+  'whiteboard_sync',
+  'chat_hook',
+  'split_contrast',
+  'capsule_swipe',
   'freeform_meme',
   'closing',
 ]);

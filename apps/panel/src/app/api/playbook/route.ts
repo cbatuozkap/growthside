@@ -20,6 +20,9 @@ async function handlePatch(request: Request) {
     ...(typeof body.maxDailyVideos === 'number'
       ? { maxDailyVideos: Math.max(1, Math.min(6, body.maxDailyVideos)) }
       : {}),
+    ...(body.schedule && Array.isArray(body.schedule.weekdaySlots)
+      ? { schedule: body.schedule }
+      : {}),
     ...(Array.isArray(body.criticRules) ? { criticRules: body.criticRules } : {}),
     ...(Array.isArray(body.directives) ? { directives: body.directives } : {}),
     ...(Array.isArray(body.scheduleOverrides)

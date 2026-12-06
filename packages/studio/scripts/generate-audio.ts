@@ -161,3 +161,96 @@ fs.mkdirSync(outDir, { recursive: true });
 const outPath = path.join(outDir, 'showcase-audio.wav');
 fs.writeFileSync(outPath, buffer);
 console.log(`Generated audio: ${outPath} (${(buffer.length / 1024).toFixed(1)} KB)`);
+
+// Also generate 6 distinct mood tracks under public/audio/ so DynamicShort has immediate variety
+// (Any custom .mp3/.wav files you drop into public/audio/ are automatically picked up too!)
+const audioDir = path.join(outDir, 'audio');
+fs.mkdirSync(audioDir, { recursive: true });
+
+function writeMoodWav(
+  fileName: string,
+  durationSec: number,
+  renderSample: (t: number) => [number, number],
+) {
+  const total = Math.floor(SAMPLE_RATE * durationSec);
+  const dataBytes = total * 4;
+  const buf = Buffer.alloc(44 + dataBytes);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataBytes, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(2, 22);
+  buf.writeUInt32LE(SAMPLE_RATE, 24);
+  buf.writeUInt32LE(SAMPLE_RATE * 4, 28);
+  buf.writeUInt16LE(4, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataBytes, 40);
+
+  let off = 44;
+  for (let i = 0; i < total; i++) {
+    const t = i / SAMPLE_RATE;
+    const fade = Math.min(1, t / 0.25) * Math.min(1, (durationSec - t) / 0.6);
+    const [l, r] = renderSample(t);
+    buf.writeInt16LE(Math.round(Math.tanh(l * fade) * 32767), off);
+    buf.writeInt16LE(Math.round(Math.tanh(r * fade) * 32767), off + 2);
+    off += 4;
+  }
+  fs.writeFileSync(path.join(audioDir, fileName), buf);
+}
+
+// 1) lofi_night.wav (reuses showcase)
+fs.copyFileSync(outPath, path.join(audioDir, 'lofi_night.wav'));
+
+// 2) rain_ambient.wav — calm brownian-ish rain texture + subtle soft clock tick
+let rainStateL = 0;
+let rainStateR = 0;
+writeMoodWav('rain_ambient.wav', 32, (t) => {
+  rainStateL = rainStateL * 0.94 + (Math.random() * 2 - 1) * 0.06;
+  rainStateR = rainStateR * 0.94 + (Math.random() * 2 - 1) * 0.06;
+  const secFrac = t % 1;
+  const tick = secFrac < 0.015 ? Math.sin(2 * Math.PI * 820 * secFrac) * Math.exp(-secFrac * 180) * 0.04 : 0;
+  return [rainStateL * 0.14 + tick, rainStateR * 0.14 + tick];
+});
+
+// 3) minimal_pulse.wav — clean modern sub-pulse at 112 BPM
+writeMoodWav('minimal_pulse.wav', 32, (t) => {
+  const b = 60 / 112;
+  const pos = t % b;
+  const kick = pos < 0.09 ? Math.sin(2 * Math.PI * (76 * Math.exp(-pos * 22) + 38) * pos) * Math.exp(-pos * 24) * 0.1 : 0;
+  const pad = Math.sin(2 * Math.PI * 196 * t) * 0.035 + Math.sin(2 * Math.PI * 293.66 * t) * 0.025;
+  return [kick + pad, kick + pad * 0.96];
+});
+
+// 4) piano_calm.wav — sparse minimalist piano notes
+const PIANO_NOTES = [261.63, 329.63, 392.0, 493.88, 329.63, 293.66, 220.0, 261.63];
+writeMoodWav('piano_calm.wav', 32, (t) => {
+  const step = Math.floor(t / 1.6);
+  const local = t - step * 1.6;
+  const f = PIANO_NOTES[step % PIANO_NOTES.length];
+  const env = Math.min(1, local / 0.015) * Math.exp(-local * 2.1);
+  const v = (Math.sin(2 * Math.PI * f * local) + 0.25 * Math.sin(2 * Math.PI * f * 2 * local)) * env * 0.09;
+  return [v, v * 0.95];
+});
+
+// 5) upbeat_short.wav — brighter 120 BPM rhythmic short pulse
+writeMoodWav('upbeat_short.wav', 32, (t) => {
+  const b = 0.5;
+  const pos = t % b;
+  const beatIdx = Math.floor(t / b);
+  const kick = pos < 0.08 ? Math.sin(2 * Math.PI * (105 * Math.exp(-pos * 30) + 46) * pos) * Math.exp(-pos * 28) * 0.1 : 0;
+  const chordFreq = beatIdx % 8 < 4 ? 261.63 : 293.66;
+  const pluck = pos < 0.14 ? Math.sin(2 * Math.PI * chordFreq * 2 * pos) * Math.exp(-pos * 18) * 0.045 : 0;
+  return [kick + pluck, kick + pluck];
+});
+
+// 6) sfx_only.wav — near-silent bed with crisp subtle tactile clicks every 2.5s
+writeMoodWav('sfx_only.wav', 32, (t) => {
+  const pos = t % 2.5;
+  const click = pos < 0.025 ? Math.sin(2 * Math.PI * 680 * pos) * Math.exp(-pos * 150) * 0.05 : 0;
+  return [click, click];
+});
+
+console.log(`Generated 6 audio mood tracks in ${audioDir}`);

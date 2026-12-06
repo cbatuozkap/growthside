@@ -22,7 +22,8 @@
     "brain:reflect": "npm --workspace=@growthside/brain run reflect",
     "brain:export": "npm --workspace=@growthside/brain run export",
     "publish:run": "npm --workspace=@growthside/publishers run publish:run",
-    "analyze:run": "npm --workspace=@growthside/publishers run analyze:run"
+    "analyze:run": "npm --workspace=@growthside/publishers run analyze:run",
+    "doctor": "npm --workspace=@growthside/publishers run doctor"
   },
   "engines": {
     "node": ">=20.0.0"

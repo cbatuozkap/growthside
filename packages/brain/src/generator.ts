@@ -6,9 +6,12 @@ import {
   DATA_DIR,
   type DynamicVideoPlan,
   type FormatFamily,
+  REPO_ROOT,
   type StateStore,
   getActiveDirectiveText,
+  loadProductKnowledge,
   pickNextFormatAndClarity,
+  pickNonRepeatingAudio,
   validateDynamicPlan,
 } from '@growthside/core';
 import { reviewWithRuthlessCritic } from './critic';
@@ -23,11 +26,21 @@ export interface GeneratePlanOptions {
   customPrompt?: string;
 }
 
+function listAvailableAudioFiles(): string[] {
+  const audioDir = path.join(REPO_ROOT, 'packages/studio/public/audio');
+  if (!fs.existsSync(audioDir)) return [];
+  return fs
+    .readdirSync(audioDir)
+    .filter((f) => /\.(wav|mp3|m4a|ogg)$/i.test(f))
+    .sort();
+}
+
 export async function generateApprovedVideoPlan(
   options: GeneratePlanOptions,
 ): Promise<DynamicVideoPlan> {
   const { brand, store, llm, forcedFormat, forcedClarity, customPrompt } = options;
   const playbook = await store.getPlaybook();
+  const productKnowledge = loadProductKnowledge(brand.id);
 
   const picked = pickNextFormatAndClarity(playbook);
   const format = forcedFormat ?? picked.format;
@@ -36,16 +49,16 @@ export async function generateApprovedVideoPlan(
   const clarityRule =
     brand.voice.clarityLevels.find((c) => c.id === clarityLevel)?.rule || '';
 
-  const systemPrompt = `Sen YKSide'ın kreatif içerik yönetmenisin.
-YKSide iki parçalı tek ekosistemdir:
-1) Chrome Eklentisi: Yan panel (YouTube/dizi durmadan soru çözme), Yeni Sekme (her 3-5 sekmede 3 sn yazım/ezber sorusu), Kapsül (yanlışlarından oluşan tekrar destesi), İlerleme Haritası, Mantar Pano, Deneme Arşivi.
-2) Web /odak (ykside.com.tr/odak): Arkadaşlarla ortak masa, ortak sayaç, ortak müzik/ambiyans, sekme dışına kaçanı dürtme, sohbet kilidi, ortak ve senkron Soru Tahtası (Ctrl+V ile soru yapıştırıp birlikte çizme), 7/24 sabit odalar. (Mobil uygulama yolda.)
+  const systemPrompt = `Sen YKSide'ın kreatif içerik yönetmeni ve YouTube Shorts büyüme uzmanısın.
+
+${productKnowledge}
 
 DİL ANAYASASI:
 - ${brand.voice.principles.join('\n- ')}
 - Referans gerçek cümleler: ${brand.voice.referenceLines.join(' | ')}
 - YASAK: ${brand.voice.bannedPatterns.join(', ')}
-- Seslendirme YOK! Ekranda uzun paragraf veya sıkıcı madde listesi yazma; AZ YAZI + ETKİLEŞİMLİ SAHNE (browser_journey, quiz) kullan!
+- Seslendirme YOK! Ekranda uzun paragraf veya sıkıcı madde listesi yazma; AZ YAZI + ETKİLEŞİMLİ SAHNE kullan!
+- ÇEŞİTLİLİK KURALI: Her videoda sadece statement/quiz kullanma; odak_room, whiteboard_sync, chat_hook, split_contrast, capsule_swipe, browser_journey bloklarını aktif olarak kombine et!
 
 Hedef Format: "${format}"
 Hedef Anlatım Derinliği: "${clarityLevel}" (${clarityRule})
@@ -69,19 +82,19 @@ Sadece aşağıdaki JSON şemasını döndür:
   "youtubeTitle": "Doğal, yapay olmayan başlık (#shorts #yks)",
   "youtubeDescription": "1-2 kısa doğal cümle + ykside.com.tr",
   "hashtags": ["#yks", "#shorts", "#ykside"],
+  "audioMood": "lofi_night" | "minimal_pulse" | "piano_calm" | "rain_ambient" | "upbeat_short" | "sfx_only",
   "slides": [
-    // 2-4 sahne. Mümkün oldukça "browser_journey" (imleçle + tıkla -> YouTube/Netflix -> YKSide Yeni Sekme -> URL yazımı) veya "quiz" kullan; "statement" en fazla 3-7 kelime olsun!
-    // Tipler:
-    // 1) { "kind": "statement", "durationSec": 2-3, "theme": "day"|"night", "eyebrow": "KISA", "headline": "3-7 kelimelik keskin cümle", "accentWord": "vurgu" }
-    // 2) { "kind": "browser_journey", "durationSec": 7-10, "theme": "day", "eyebrow": "YKSIDE", "headline": "Yeni sekme. Yeni soru.", "tabs": [
-    //      { "type": "youtube", "tabTitle": "YouTube", "heading": "Eyüp B. – Konu Anlatımı", "subtitle": "14:32 / 32:10" },
-    //      { "type": "netflix", "tabTitle": "Netflix", "heading": "Uzak", "subtitle": "Yeni sezon · Diziler · Filmler", "quote": "Melankolik veya viral kısa bir dizi sözü" },
-    //      { "type": "ykside_newtab", "tabTitle": "Yeni Sekme", "heading": "Her 3 sekmede bir", "quizQuestion": "Hangisi doğru yazılır?", "quizOptions": ["herşey", "her şey"], "quizCorrect": "B" },
-    //      { "type": "url_typing", "tabTitle": "Odak", "heading": "25:00", "typedUrl": "ykside.com.tr/odak", "subtitle": "Arkadaşlarınla aynı masada" }
-    //    ] }
-    // 3) { "kind": "quiz", "durationSec": 4-5, "theme": "day"|"night", "eyebrow": "CHROME://NEWTAB", "question": "Hangisi doğru?", "optionA": "...", "optionB": "...", "correct": "B", "footerPill": "AYRI VAKİT: 0 DK" }
-    // 4) { "kind": "freeform_meme", "durationSec": 5-8, "theme": "night", "topCaption": "Kısa meme üst yazısı", "visualLabel": "Ortadaki sahne / tepki", "punchline": "Dönüş şakası", "minimalSignoff": "ykside.com.tr" } (Yalnızca SERBEST MEME MODU aktifse veya viral meme istenirse)
-    // 5) { "kind": "closing", "durationSec": 2.5-3.5, "theme": "night"|"day", "eyebrow": "TEK HESAP · TAM YANINDA", "cta": "Denemelisin.", "platformsNote": "Chrome Eklentisi · Web Odaları · Mobil Yolda" }
+    // 2-4 zengin etkileşimli sahne. Desteklenen sahne tipleri:
+    // 1) { "kind": "chat_hook", "durationSec": 3-4, "theme": "night"|"day", "senderName": "deniz", "messages": [{"from":"them","text":"of ya tek başıma çalışamıyorum"},{"from":"me","text":"link attım gel"}], "bottomTag": "ykside.com.tr/odak" }
+    // 2) { "kind": "odak_room", "durationSec": 4.5-6, "theme": "night", "roomName": "GECECİ TAYFA", "headline": "Aynı masada.", "ambientLabel": "Ortak müzik · Yağmur sesi", "hostName": "batu", "hostTask": "TYT Denemesi çözüyor", "friendName": "deniz", "nudgeAction": true }
+    // 3) { "kind": "whiteboard_sync", "durationSec": 4-5.5, "theme": "night", "eyebrow": "SENKRON SORU TAHTASI", "headline": "Yapıştır, birlikte çiz.", "userA": "batu", "userB": "deniz", "annotationText": "α = 60°" }
+    // 4) { "kind": "split_contrast", "durationSec": 4-5, "theme": "day"|"night", "headline": "Nasıl çalışıyorsun?", "badLabel": "Boş vaktim olunca", "badSubtext": "o vakit gelmeyecek...", "goodLabel": "Yeni sekmede 3 sn soru", "goodSubtext": "Ayrı vakit: 0 dk" }
+    // 5) { "kind": "capsule_swipe", "durationSec": 4-5, "theme": "day", "eyebrow": "KAPSÜL", "headline": "Yanlışın kaybolmaz.", "cardTopic": "Yazım · Bitişik/Ayrı", "cardQuestion": "pek çok nasıl yazılır?", "swipeDirection": "right", "progressStage": "Isınma Turu", "progressPct": 42 }
+    // 6) { "kind": "browser_journey", "durationSec": 7-9, "theme": "day", "eyebrow": "YKSIDE", "headline": "Yeni sekme. Yeni soru.", "tabs": [{"type":"youtube","tabTitle":"YouTube","heading":"Eyüp B."},{"type":"netflix","tabTitle":"Netflix","heading":"Uzak","quote":"Kısa melankolik dizi sözü"},{"type":"ykside_newtab","tabTitle":"Yeni Sekme","heading":"Her 3 sekmede bir","quizQuestion":"Hangisi doğru?","quizOptions":["herşey","her şey"],"quizCorrect":"B"}] }
+    // 7) { "kind": "quiz", "durationSec": 4-5, "theme": "day"|"night", "eyebrow": "CHROME://NEWTAB", "question": "Hangisi doğru?", "optionA": "...", "optionB": "...", "correct": "B", "footerPill": "AYRI VAKİT: 0 DK" }
+    // 8) { "kind": "statement", "durationSec": 2-3, "theme": "day"|"night", "eyebrow": "KISA", "headline": "3-7 kelimelik keskin cümle", "accentWord": "vurgu" }
+    // 9) { "kind": "freeform_meme", "durationSec": 5-8, "theme": "night", "topCaption": "Meme üst yazısı", "visualLabel": "Sahne", "punchline": "Dönüş şakası", "minimalSignoff": "ykside.com.tr" }
+    // 10) { "kind": "closing", "durationSec": 2.5-3.5, "theme": "night"|"day", "eyebrow": "TEK HESAP · TAM YANINDA", "cta": "Denemelisin.", "platformsNote": "Chrome Eklentisi · Web Odaları · Mobil Yolda" }
   ]
 }`;
 
@@ -108,7 +121,7 @@ Sadece aşağıdaki JSON şemasını döndür:
       operation: attempt === 0 ? 'generate_plan' : `revise_plan_${attempt}`,
       systemPrompt,
       userPrompt,
-      temperature: attempt === 0 ? 0.75 : 0.5,
+      temperature: attempt === 0 ? 0.78 : 0.5,
       jsonMode: true,
     });
 
@@ -131,6 +144,16 @@ Sadece aşağıdaki JSON şemasını döndür:
 
   if (!plan) throw new Error('Plan üretilemedi.');
   plan.revisionsUsed = revisionsUsed;
+
+  // Assign a non-repeating audio track (15-video no-repeat lock + varied start offset)
+  const audioFiles = listAvailableAudioFiles();
+  const pickedAudio = pickNonRepeatingAudio(audioFiles, playbook.lastUsedAudioIds, 15);
+  if (pickedAudio) {
+    plan.audioFile = pickedAudio.file;
+    plan.audioStartOffsetSec = Math.floor(Math.random() * 6);
+    playbook.lastUsedAudioIds = pickedAudio.nextHistory;
+    await store.savePlaybook(playbook);
+  }
 
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(path.join(DATA_DIR, 'latest-plan.json'), JSON.stringify(plan, null, 2), 'utf8');

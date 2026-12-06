@@ -91,3 +91,36 @@ test('LocalJsonStore enforces slotKey idempotency, tracks YouTube quota, and bui
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+import {
+  computeNextScheduledPublishAt,
+  pickNonRepeatingAudio,
+} from '../src/index';
+
+test('computeNextScheduledPublishAt picks weekend slots on Saturday/Sunday in Turkey time', () => {
+  // 2026-12-05 is Saturday. 07:00 UTC = 10:00 Turkey time (before 11:00 weekend slot)
+  const satMorning = new Date('2026-12-05T07:00:00.000Z');
+  const next = computeNextScheduledPublishAt(
+    {
+      timezone: 'Europe/Istanbul',
+      weekdaySlots: ['07:30', '20:30'],
+      weekendSlots: ['11:00', '21:00'],
+    },
+    satMorning,
+  );
+  assert.equal(next, '2026-12-05T08:00:00.000Z'); // 11:00 TR = 08:00 UTC
+});
+
+test('pickNonRepeatingAudio never repeats a track within the last 15 videos when catalog allows', () => {
+  const catalog = Array.from({ length: 20 }, (_, i) => `track-${i + 1}.mp3`);
+  let history: string[] = [];
+  const chosenSet = new Set<string>();
+  for (let i = 0; i < 15; i++) {
+    const pick = pickNonRepeatingAudio(catalog, history, 15);
+    assert.ok(pick);
+    assert.equal(chosenSet.has(pick.file), false, `Repeated track too early: ${pick.file}`);
+    chosenSet.add(pick.file);
+    history = pick.nextHistory;
+  }
+  assert.equal(chosenSet.size, 15);
+});

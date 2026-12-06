@@ -11,3 +11,4 @@ Thumbs.db
 data/
 packages/studio/out/
 packages/studio/public/*.wav
+packages/studio/public/audio/*.wav

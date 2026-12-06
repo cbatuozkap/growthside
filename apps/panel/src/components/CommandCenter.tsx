@@ -77,6 +77,12 @@ export function CommandCenter() {
 
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customPrompt, setCustomPrompt] = useState('');
+  const [timingMode, setTimingMode] = useState<'next_slot' | 'immediate' | 'custom_time'>(
+    'next_slot',
+  );
+  const [customPublishAt, setCustomPublishAt] = useState('');
+  const [newWeekdaySlot, setNewWeekdaySlot] = useState('17:00');
+  const [newWeekendSlot, setNewWeekendSlot] = useState('15:00');
   const [showRuleForm, setShowRuleForm] = useState(false);
   const [newRuleLabel, setNewRuleLabel] = useState('');
   const [newRuleText, setNewRuleText] = useState('');
@@ -214,12 +220,21 @@ export function CommandCenter() {
     }
   };
 
-  const triggerWorkflow = async (workflow: string, prompt?: string) => {
+  const triggerWorkflow = async (
+    workflow: string,
+    prompt?: string,
+    opts?: { immediate?: boolean; publishAt?: string },
+  ) => {
     notify(`${workflow} tetikleniyor...`);
     const res = await apiFetch('/api/trigger', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workflow, prompt }),
+      body: JSON.stringify({
+        workflow,
+        prompt,
+        immediate: opts?.immediate,
+        publishAt: opts?.publishAt,
+      }),
     });
     const json = await readJson<{ message?: string; error?: string }>(res, {});
     notify(
@@ -313,8 +328,16 @@ export function CommandCenter() {
     const finalPrompt = allowFreeformMeme
       ? `${customPrompt.trim()} [SERBEST MEME MODU: Marka şablonuna bağlı kalma, freeform_meme kullan]`
       : customPrompt.trim();
-    await triggerWorkflow('publish.yml', finalPrompt);
+    const timingOpts =
+      timingMode === 'immediate'
+        ? { immediate: true }
+        : timingMode === 'custom_time' && customPublishAt
+          ? { publishAt: new Date(customPublishAt).toISOString() }
+          : undefined;
+    await triggerWorkflow('publish.yml', finalPrompt, timingOpts);
     setCustomPrompt('');
+    setCustomPublishAt('');
+    setTimingMode('next_slot');
     setAllowFreeformMeme(false);
     setShowCustomForm(false);
   };
@@ -708,6 +731,35 @@ export function CommandCenter() {
                       value={customPrompt}
                       onChange={(e) => setCustomPrompt(e.target.value)}
                     />
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <div className="segmented">
+                        {(
+                          [
+                            ['next_slot', 'Sıradaki Saat'],
+                            ['immediate', 'Hemen Yükle'],
+                            ['custom_time', 'Şu Tarih/Saat'],
+                          ] as const
+                        ).map(([m, lbl]) => (
+                          <button
+                            key={m}
+                            className={`seg-btn ${timingMode === m ? 'is-active' : ''}`}
+                            style={{ padding: '5px 10px', fontSize: 12 }}
+                            onClick={() => setTimingMode(m)}
+                          >
+                            {lbl}
+                          </button>
+                        ))}
+                      </div>
+                      {timingMode === 'custom_time' && (
+                        <input
+                          className="field"
+                          type="datetime-local"
+                          style={{ width: 220 }}
+                          value={customPublishAt}
+                          onChange={(e) => setCustomPublishAt(e.target.value)}
+                        />
+                      )}
+                    </div>
                     <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
                       <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
                         <input
@@ -1375,6 +1427,123 @@ export function CommandCenter() {
                   </div>
                 </section>
               </div>
+
+              {/* Weekday / Weekend Schedule Editor */}
+              <section className="panel">
+                <div className="panel-head">
+                  <h2 className="panel-title">Yayın Saatleri (TR · Europe/Istanbul)</h2>
+                  <span className="meta-line">Aksi söylenmedikçe otomatik</span>
+                </div>
+                <div className="panel-body split-2">
+                  <div className="section-stack" style={{ gap: 10 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>Hafta İçi</div>
+                    <div className="row-wrap">
+                      {pb.schedule.weekdaySlots.map((slot) => (
+                        <span key={slot} className="status-pill">
+                          {slot}
+                          <button
+                            className="btn-ghost"
+                            style={{ border: 0, cursor: 'pointer', color: 'var(--ink-3)', padding: 0 }}
+                            onClick={() =>
+                              void patchPlaybook(
+                                {
+                                  schedule: {
+                                    ...pb.schedule,
+                                    weekdaySlots: pb.schedule.weekdaySlots.filter((s) => s !== slot),
+                                  },
+                                },
+                                `${slot} kaldırıldı.`,
+                              )
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="row-wrap">
+                      <input
+                        className="field"
+                        type="time"
+                        style={{ width: 130 }}
+                        value={newWeekdaySlot}
+                        onChange={(e) => setNewWeekdaySlot(e.target.value)}
+                      />
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (!newWeekdaySlot || pb.schedule.weekdaySlots.includes(newWeekdaySlot)) return;
+                          void patchPlaybook(
+                            {
+                              schedule: {
+                                ...pb.schedule,
+                                weekdaySlots: [...pb.schedule.weekdaySlots, newWeekdaySlot].sort(),
+                              },
+                            },
+                            `Hafta içi saat eklendi: ${newWeekdaySlot}`,
+                          );
+                        }}
+                      >
+                        + Ekle
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="section-stack" style={{ gap: 10 }}>
+                    <div style={{ fontWeight: 600, fontSize: 13 }}>Hafta Sonu</div>
+                    <div className="row-wrap">
+                      {pb.schedule.weekendSlots.map((slot) => (
+                        <span key={slot} className="status-pill">
+                          {slot}
+                          <button
+                            className="btn-ghost"
+                            style={{ border: 0, cursor: 'pointer', color: 'var(--ink-3)', padding: 0 }}
+                            onClick={() =>
+                              void patchPlaybook(
+                                {
+                                  schedule: {
+                                    ...pb.schedule,
+                                    weekendSlots: pb.schedule.weekendSlots.filter((s) => s !== slot),
+                                  },
+                                },
+                                `${slot} kaldırıldı.`,
+                              )
+                            }
+                          >
+                            ×
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="row-wrap">
+                      <input
+                        className="field"
+                        type="time"
+                        style={{ width: 130 }}
+                        value={newWeekendSlot}
+                        onChange={(e) => setNewWeekendSlot(e.target.value)}
+                      />
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (!newWeekendSlot || pb.schedule.weekendSlots.includes(newWeekendSlot)) return;
+                          void patchPlaybook(
+                            {
+                              schedule: {
+                                ...pb.schedule,
+                                weekendSlots: [...pb.schedule.weekendSlots, newWeekendSlot].sort(),
+                              },
+                            },
+                            `Hafta sonu saat eklendi: ${newWeekendSlot}`,
+                          );
+                        }}
+                      >
+                        + Ekle
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </section>
 
               {/* Weekly Consolidated Learned Notes */}
               <section className="panel">

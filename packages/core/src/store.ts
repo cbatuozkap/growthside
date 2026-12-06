@@ -78,6 +78,8 @@ export class LocalJsonStore implements StateStore {
     return {
       ...def,
       ...raw,
+      schedule: raw.schedule?.weekdaySlots ? raw.schedule : def.schedule,
+      lastUsedAudioIds: Array.isArray(raw.lastUsedAudioIds) ? raw.lastUsedAudioIds : [],
       criticRules: raw.criticRules && raw.criticRules.length > 0 ? raw.criticRules : def.criticRules,
       maxDailyVideos: raw.maxDailyVideos ?? def.maxDailyVideos,
     };
@@ -271,15 +273,23 @@ export class SupabaseStore implements StateStore {
   }
 
   async getPlaybook(): Promise<PlaybookState> {
-    const rows = await this.req<Array<{ state: PlaybookState }>>(
+    const rows = await this.req<Array<{ state: Partial<PlaybookState> }>>(
       'playbook_state?id=eq.default&select=state',
     );
+    const def = createDefaultPlaybook();
     if (!rows[0]?.state) {
-      const def = createDefaultPlaybook();
       await this.savePlaybook(def);
       return def;
     }
-    return rows[0].state;
+    const raw = rows[0].state;
+    return {
+      ...def,
+      ...raw,
+      schedule: raw.schedule?.weekdaySlots ? raw.schedule : def.schedule,
+      lastUsedAudioIds: Array.isArray(raw.lastUsedAudioIds) ? raw.lastUsedAudioIds : [],
+      criticRules: raw.criticRules && raw.criticRules.length > 0 ? raw.criticRules : def.criticRules,
+      maxDailyVideos: raw.maxDailyVideos ?? def.maxDailyVideos,
+    };
   }
 
   async savePlaybook(state: PlaybookState): Promise<void> {
@@ -291,6 +301,13 @@ export class SupabaseStore implements StateStore {
   }
 
   async saveVideo(record: VideoRecord): Promise<void> {
+    const planWithMeta = {
+      ...record.plan,
+      _meta: {
+        scheduledFor: record.scheduledFor,
+        scoredAt: record.scoredAt,
+      },
+    };
     await this.req('videos', {
       method: 'POST',
       headers: { Prefer: 'resolution=merge-duplicates' },
@@ -301,19 +318,17 @@ export class SupabaseStore implements StateStore {
         platform: record.platform,
         external_video_id: record.externalVideoId ?? null,
         privacy_status: record.privacyStatus ?? null,
-        plan: record.plan,
+        plan: planWithMeta,
         published_at: record.publishedAt ?? null,
         created_at: record.createdAt,
       }),
     });
   }
 
-  async getVideoBySlotKey(slotKey: string): Promise<VideoRecord | null> {
-    const rows = await this.req<Array<Record<string, unknown>>>(
-      `videos?slot_key=eq.${encodeURIComponent(slotKey)}&limit=1`,
-    );
-    if (!rows[0]) return null;
-    const r = rows[0];
+  private mapVideoRow(r: Record<string, unknown>): VideoRecord {
+    const rawPlan = (r.plan || {}) as VideoRecord['plan'] & {
+      _meta?: { scheduledFor?: string; scoredAt?: string };
+    };
     return {
       id: String(r.id),
       slotKey: String(r.slot_key),
@@ -321,27 +336,26 @@ export class SupabaseStore implements StateStore {
       platform: r.platform as VideoRecord['platform'],
       externalVideoId: r.external_video_id ? String(r.external_video_id) : undefined,
       privacyStatus: r.privacy_status as VideoRecord['privacyStatus'],
-      plan: r.plan as VideoRecord['plan'],
+      scheduledFor: rawPlan._meta?.scheduledFor,
+      scoredAt: rawPlan._meta?.scoredAt,
+      plan: rawPlan,
       publishedAt: r.published_at ? String(r.published_at) : undefined,
       createdAt: String(r.created_at),
     };
+  }
+
+  async getVideoBySlotKey(slotKey: string): Promise<VideoRecord | null> {
+    const rows = await this.req<Array<Record<string, unknown>>>(
+      `videos?slot_key=eq.${encodeURIComponent(slotKey)}&limit=1`,
+    );
+    return rows[0] ? this.mapVideoRow(rows[0]) : null;
   }
 
   async listVideos(limit = 50): Promise<VideoRecord[]> {
     const rows = await this.req<Array<Record<string, unknown>>>(
       `videos?order=created_at.desc&limit=${limit}`,
     );
-    return rows.map((r) => ({
-      id: String(r.id),
-      slotKey: String(r.slot_key),
-      status: r.status as VideoRecord['status'],
-      platform: r.platform as VideoRecord['platform'],
-      externalVideoId: r.external_video_id ? String(r.external_video_id) : undefined,
-      privacyStatus: r.privacy_status as VideoRecord['privacyStatus'],
-      plan: r.plan as VideoRecord['plan'],
-      publishedAt: r.published_at ? String(r.published_at) : undefined,
-      createdAt: String(r.created_at),
-    }));
+    return rows.map((r) => this.mapVideoRow(r));
   }
 
   async countVideosPublishedToday(): Promise<number> {
@@ -696,6 +710,16 @@ export function formatExportMarkdown(bundle: ExportBundle): string {
               if (s.kind === 'quiz') return `S${idx + 1}[quiz ${s.durationSec}s]: "${s.question}" (${s.optionA}/${s.optionB})`;
               if (s.kind === 'browser_journey')
                 return `S${idx + 1}[browser_journey ${s.durationSec}s]: "${s.headline}" (${s.tabs.map((t) => t.type).join('→')})`;
+              if (s.kind === 'odak_room')
+                return `S${idx + 1}[odak_room ${s.durationSec}s]: "${s.headline}" (${s.roomName})`;
+              if (s.kind === 'whiteboard_sync')
+                return `S${idx + 1}[whiteboard_sync ${s.durationSec}s]: "${s.headline}" (${s.annotationText})`;
+              if (s.kind === 'chat_hook')
+                return `S${idx + 1}[chat_hook ${s.durationSec}s]: ${s.senderName} (${s.messages.length} mesaj)`;
+              if (s.kind === 'split_contrast')
+                return `S${idx + 1}[split_contrast ${s.durationSec}s]: "${s.badLabel}" vs "${s.goodLabel}"`;
+              if (s.kind === 'capsule_swipe')
+                return `S${idx + 1}[capsule_swipe ${s.durationSec}s]: "${s.cardQuestion}" (${s.progressStage} %${s.progressPct})`;
               if (s.kind === 'freeform_meme')
                 return `S${idx + 1}[freeform_meme ${s.durationSec}s]: "${s.topCaption}"`;
               if (s.kind === 'steps') return `S${idx + 1}[steps ${s.durationSec}s]: "${s.title}"`;

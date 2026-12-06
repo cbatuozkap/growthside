@@ -1,15 +1,23 @@
 import { NextResponse } from 'next/server';
 import { getStore, requireAdmin, safeRoute } from '@/lib/auth';
 
-const ALLOWED_WORKFLOWS = new Set(['publish.yml', 'analyze.yml', 'trends.yml', 'reflect.yml']);
+const ALLOWED_WORKFLOWS = new Set([
+  'publish.yml',
+  'analyze.yml',
+  'trends.yml',
+  'reflect.yml',
+  'doctor.yml',
+]);
 
 async function handlePost(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const { workflow, prompt } = (await request.json()) as {
+  const { workflow, prompt, publishAt, immediate } = (await request.json()) as {
     workflow: string;
     prompt?: string;
+    publishAt?: string;
+    immediate?: boolean;
   };
 
   if (!ALLOWED_WORKFLOWS.has(workflow)) {
@@ -41,6 +49,8 @@ async function handlePost(request: Request) {
   if (workflow === 'publish.yml') {
     inputs.slot = `manual-${Date.now().toString(36)}`;
     if (prompt) inputs.prompt = prompt;
+    if (publishAt) inputs.publish_at = publishAt;
+    if (immediate) inputs.immediate = 'true';
   }
 
   const res = await fetch(

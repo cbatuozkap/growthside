@@ -10,6 +10,7 @@ export interface UploadRequest {
   filePath: string;
   plan: DynamicVideoPlan;
   privacyStatus: 'private' | 'unlisted' | 'public';
+  publishAt?: string; // ISO-8601 UTC timestamp for YouTube scheduled publishing
   attributionDomain: string;
 }
 

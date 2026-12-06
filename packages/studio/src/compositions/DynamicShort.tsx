@@ -9,16 +9,24 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from 'remotion';
-import type { DynamicSlide } from '@growthside/core';
+import type { AudioMood, DynamicSlide } from '@growthside/core';
 import { DAY, NIGHT } from '../brand';
 import { FONTS } from '../fonts';
 import { BrowserJourneySlide } from '../registry/BrowserJourneySlide';
+import { CapsuleSwipeSlide } from '../registry/CapsuleSwipeSlide';
+import { ChatHookSlide } from '../registry/ChatHookSlide';
 import { FreeformMemeSlide } from '../registry/FreeformMemeSlide';
+import { OdakRoomSlide } from '../registry/OdakRoomSlide';
+import { SplitContrastSlide } from '../registry/SplitContrastSlide';
+import { WhiteboardSyncSlide } from '../registry/WhiteboardSyncSlide';
 
 export type { DynamicSlide };
 
 export type DynamicShortProps = {
   slides: DynamicSlide[];
+  audioMood?: AudioMood;
+  audioFile?: string;
+  audioStartOffsetSec?: number;
 };
 
 const SlideCanvas: React.FC<{
@@ -473,7 +481,11 @@ const ClosingView: React.FC<{
   );
 };
 
-export const DynamicShort: React.FC<DynamicShortProps> = ({ slides }) => {
+export const DynamicShort: React.FC<DynamicShortProps> = ({
+  slides,
+  audioFile,
+  audioStartOffsetSec = 0,
+}) => {
   const { fps, durationInFrames } = useVideoConfig();
   const frame = useCurrentFrame();
 
@@ -490,9 +502,12 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({ slides }) => {
     extrapolateRight: 'clamp',
   });
 
+  const resolvedAudio = audioFile ? `audio/${audioFile}` : 'showcase-audio.wav';
+  const startFromFrame = Math.max(0, Math.round(audioStartOffsetSec * fps));
+
   return (
     <AbsoluteFill style={{ backgroundColor: DAY.bg, overflow: 'hidden' }}>
-      <Audio src={staticFile('showcase-audio.wav')} volume={0.45} />
+      <Audio src={staticFile(resolvedAudio)} startFrom={startFromFrame} volume={0.45} />
       {segments.map(({ slide, from, dur }, idx) => (
         <Sequence key={idx} from={from} durationInFrames={dur}>
           {slide.kind === 'statement' && (
@@ -502,6 +517,21 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({ slides }) => {
           {slide.kind === 'steps' && <StepsView slide={slide} durationInFrames={dur} />}
           {slide.kind === 'browser_journey' && (
             <BrowserJourneySlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'odak_room' && (
+            <OdakRoomSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'whiteboard_sync' && (
+            <WhiteboardSyncSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'chat_hook' && (
+            <ChatHookSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'split_contrast' && (
+            <SplitContrastSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'capsule_swipe' && (
+            <CapsuleSwipeSlide slide={slide} durationInFrames={dur} />
           )}
           {slide.kind === 'freeform_meme' && (
             <FreeformMemeSlide slide={slide} durationInFrames={dur} />

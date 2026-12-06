@@ -5,8 +5,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "preflight": "tsx src/cli-preflight.ts",
     "publish:run": "tsx src/cli-publish.ts",
-    "analyze:run": "tsx src/cli-analyze.ts"
+    "analyze:run": "tsx src/cli-analyze.ts",
+    "doctor": "tsx src/cli-doctor.ts"
   },
   "dependencies": {
     "@growthside/core": "*"

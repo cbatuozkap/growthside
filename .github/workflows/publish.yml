@@ -2,7 +2,8 @@ name: 24/7 Publish Short
 
 on:
   schedule:
-    - cron: '0 9,17 * * *' # 12:00 and 20:00 Turkey time (UTC+3)
+    # Runs 2x/day ahead of morning & evening slots; YouTube publishAt handles exact minute
+    - cron: '0 4,15 * * *' # 07:00 and 18:00 Turkey time (UTC+3)
   workflow_dispatch:
     inputs:
       slot:
@@ -13,6 +14,14 @@ on:
         description: 'Optional custom video prompt from Panel'
         required: false
         default: ''
+      publish_at:
+        description: 'Optional ISO UTC timestamp for scheduled publish (YouTube publishAt)'
+        required: false
+        default: ''
+      immediate:
+        description: 'Set to true to publish immediately instead of next scheduled slot'
+        required: false
+        default: 'false'
 
 jobs:
   publish:
@@ -24,7 +33,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+
+      - name: Preflight (paused / daily cap / idempotency / quota check)
+        id: preflight
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            npx tsx packages/publishers/src/cli-preflight.ts --manual --slot="${{ inputs.slot || github.run_number }}"
+          else
+            npx tsx packages/publishers/src/cli-preflight.ts --slot="${{ github.run_number }}"
+          fi
+
+      - name: Generate audio mood catalog
+        if: steps.preflight.outputs.should_run == 'true'
+        run: npm run studio:audio
+
       - name: Generate approved video plan
+        if: steps.preflight.outputs.should_run == 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
@@ -36,16 +63,23 @@ jobs:
           else
             npx tsx packages/brain/src/cli-generate.ts
           fi
-      - name: Generate audio & render MP4
-        run: |
-          npm run studio:audio
-          npm run studio:render:dynamic
-      - name: Publish or Queue to YouTube
+
+      - name: Render 1080x1920 MP4
+        if: steps.preflight.outputs.should_run == 'true'
+        run: npm run studio:render:dynamic
+
+      - name: Publish to YouTube (scheduled or immediate)
+        if: steps.preflight.outputs.should_run == 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'private' }}
-        run: npx tsx packages/publishers/src/cli-publish.ts --slot="${{ inputs.slot || github.run_number }}"
+          YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'public' }}
+        run: |
+          FLAGS="--slot=${{ inputs.slot || github.run_number }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then FLAGS="$FLAGS --manual"; fi
+          if [ "${{ inputs.immediate }}" = "true" ]; then FLAGS="$FLAGS --immediate"; fi
+          if [ -n "${{ inputs.publish_at }}" ]; then FLAGS="$FLAGS --publish-at=${{ inputs.publish_at }}"; fi
+          npx tsx packages/publishers/src/cli-publish.ts $FLAGS

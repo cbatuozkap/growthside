@@ -65,6 +65,14 @@ export interface BrowserJourneyTab {
   typedUrl?: string;
 }
 
+export type AudioMood =
+  | 'lofi_night'
+  | 'minimal_pulse'
+  | 'piano_calm'
+  | 'rain_ambient'
+  | 'upbeat_short'
+  | 'sfx_only';
+
 export type DynamicSlide =
   | {
       kind: 'statement';
@@ -103,6 +111,58 @@ export type DynamicSlide =
       tabs: BrowserJourneyTab[];
     }
   | {
+      kind: 'odak_room';
+      durationSec: number;
+      theme: 'night';
+      roomName: string;
+      headline: string;
+      ambientLabel: string;
+      hostName: string;
+      hostTask: string;
+      friendName: string;
+      nudgeAction: boolean;
+    }
+  | {
+      kind: 'whiteboard_sync';
+      durationSec: number;
+      theme: 'night';
+      eyebrow: string;
+      headline: string;
+      userA: string;
+      userB: string;
+      annotationText: string;
+    }
+  | {
+      kind: 'chat_hook';
+      durationSec: number;
+      theme: 'day' | 'night';
+      senderName: string;
+      messages: Array<{ from: 'them' | 'me'; text: string }>;
+      bottomTag?: string;
+    }
+  | {
+      kind: 'split_contrast';
+      durationSec: number;
+      theme: 'day' | 'night';
+      headline: string;
+      badLabel: string;
+      badSubtext: string;
+      goodLabel: string;
+      goodSubtext: string;
+    }
+  | {
+      kind: 'capsule_swipe';
+      durationSec: number;
+      theme: 'day';
+      eyebrow: string;
+      headline: string;
+      cardTopic: string;
+      cardQuestion: string;
+      swipeDirection: 'right' | 'left';
+      progressStage: string;
+      progressPct: number;
+    }
+  | {
       kind: 'freeform_meme';
       durationSec: number;
       theme: 'day' | 'night';
@@ -110,6 +170,7 @@ export type DynamicSlide =
       visualLabel: string;
       punchline?: string;
       minimalSignoff?: string;
+      backgroundClip?: string;
     }
   | {
       kind: 'closing';
@@ -150,6 +211,9 @@ export interface DynamicVideoPlan {
   youtubeTitle: string;
   youtubeDescription: string;
   hashtags: string[];
+  audioMood?: AudioMood;
+  audioFile?: string;
+  audioStartOffsetSec?: number;
   slides: DynamicSlide[];
   critic?: CriticReport;
   revisionsUsed: number;
@@ -190,12 +254,20 @@ export interface UserDirective {
   active: boolean;
 }
 
+export interface ScheduleConfig {
+  timezone: string; // e.g. 'Europe/Istanbul'
+  weekdaySlots: string[]; // HH:mm in local timezone, e.g. ['07:30', '20:30']
+  weekendSlots: string[]; // HH:mm in local timezone, e.g. ['11:00', '21:00']
+}
+
 export interface PlaybookState {
   paused: boolean;
   autonomyMode: 'approval_required' | 'hybrid' | 'full_auto';
   dailyPostTarget: number;
   maxDailyVideos: number; // Circuit breaker
   exploreRatio: number;
+  schedule: ScheduleConfig;
+  lastUsedAudioIds: string[]; // 15-video no-repeat audio history
   formatWeights: Record<FormatFamily, WeightedSignal>;
   clarityWeights: Record<ClarityLevel, WeightedSignal>;
   criticRules: CriticRule[];
@@ -225,6 +297,8 @@ export interface VideoRecord {
   platform: PlatformId;
   externalVideoId?: string;
   privacyStatus?: 'private' | 'unlisted' | 'public';
+  scheduledFor?: string; // ISO timestamp for YouTube publishAt
+  scoredAt?: string; // Prevents scoring the same video more than once
   plan: DynamicVideoPlan;
   publishedAt?: string;
   createdAt: string;

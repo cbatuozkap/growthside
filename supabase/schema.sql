@@ -147,6 +147,12 @@ alter table public.api_telemetry enable row level security;
 alter table public.run_logs enable row level security;
 alter table public.chat_messages enable row level security;
 
+-- Explicit table grants for server-side service_role (required on modern Supabase projects)
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+alter default privileges in schema public
+  grant select, insert, update, delete on tables to service_role;
+
 -- Admin-only policies (service_role bypasses RLS automatically in Supabase)
 create policy "admin_all_playbook" on public.playbook_state for all using (public.is_growthside_admin()) with check (public.is_growthside_admin());
 create policy "admin_all_videos" on public.videos for all using (public.is_growthside_admin()) with check (public.is_growthside_admin());

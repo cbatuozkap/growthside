@@ -1,5 +1,12 @@
 import React from 'react';
-import { interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion';
+import {
+  OffthreadVideo,
+  interpolate,
+  spring,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from 'remotion';
 import type { DynamicSlide } from '@growthside/core';
 import { FONTS } from '../fonts';
 
@@ -64,9 +71,11 @@ export const FreeformMemeSlide: React.FC<Props> = ({ slide, durationInFrames }) 
         {slide.topCaption}
       </div>
 
-      {/* Centered reaction / visual stage */}
+      {/* Centered reaction / visual stage (supports real B-roll / meme video clips!) */}
       <div
         style={{
+          position: 'relative',
+          overflow: 'hidden',
           height: 620,
           borderRadius: 24,
           background:
@@ -81,13 +90,30 @@ export const FreeformMemeSlide: React.FC<Props> = ({ slide, durationInFrames }) 
           gap: 28,
         }}
       >
+        {slide.backgroundClip && (
+          <OffthreadVideo
+            src={staticFile(`media/${slide.backgroundClip}`)}
+            muted
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              objectFit: 'cover',
+              opacity: 0.72,
+            }}
+          />
+        )}
         <div
           style={{
+            position: 'relative',
+            zIndex: 1,
             fontFamily: FONTS.display,
             fontSize: 52,
             fontWeight: 600,
             color: '#F4F4F5',
             lineHeight: 1.18,
+            textShadow: slide.backgroundClip ? '0 4px 24px rgba(0,0,0,0.85)' : 'none',
           }}
         >
           {slide.visualLabel}

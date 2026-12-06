@@ -28,3 +28,9 @@ export function loadBrand(brandId = 'ykside'): BrandConfig {
   const brandPath = path.join(REPO_ROOT, 'brand', brandId, 'brand.json');
   return JSON.parse(fs.readFileSync(brandPath, 'utf8')) as BrandConfig;
 }
+
+export function loadProductKnowledge(brandId = 'ykside'): string {
+  const kbPath = path.join(REPO_ROOT, 'brand', brandId, 'product-knowledge.md');
+  if (!fs.existsSync(kbPath)) return '';
+  return fs.readFileSync(kbPath, 'utf8');
+}

@@ -52,6 +52,19 @@ export class YouTubePublisher implements PublisherAdapter {
     const attributionUrl = `https://${req.attributionDomain}/?src=yt_${encodeURIComponent(req.videoId)}`;
     const description = `${req.plan.youtubeDescription}\n\n${attributionUrl}\n${req.plan.hashtags.join(' ')}`.trim();
 
+    const statusPayload: Record<string, unknown> = req.publishAt
+      ? {
+          // YouTube API requires privacyStatus='private' when publishAt is specified;
+          // YouTube flips it to public automatically at the exact publishAt minute.
+          privacyStatus: 'private',
+          publishAt: req.publishAt,
+          selfDeclaredMadeForKids: false,
+        }
+      : {
+          privacyStatus: req.privacyStatus,
+          selfDeclaredMadeForKids: false,
+        };
+
     const metadata = {
       snippet: {
         title: req.plan.youtubeTitle.slice(0, 100),
@@ -60,10 +73,7 @@ export class YouTubePublisher implements PublisherAdapter {
         categoryId: '27', // Education
         defaultLanguage: 'tr',
       },
-      status: {
-        privacyStatus: req.privacyStatus,
-        selfDeclaredMadeForKids: false,
-      },
+      status: statusPayload,
     };
 
     try {
@@ -118,7 +128,7 @@ export class YouTubePublisher implements PublisherAdapter {
       return {
         externalVideoId: uploaded.id,
         url: `https://www.youtube.com/shorts/${uploaded.id}`,
-        privacyStatus: req.privacyStatus,
+        privacyStatus: req.publishAt ? 'private' : req.privacyStatus,
       };
     } catch (err) {
       await this.store.logApiTelemetry({
@@ -219,6 +229,25 @@ export class YouTubePublisher implements PublisherAdapter {
       subscribersGained: subsGained,
       capturedAt: new Date().toISOString(),
     };
+  }
+
+  /** Read-only connectivity proof for `npm run doctor` (1 quota unit, uploads nothing). */
+  async verifyChannel(): Promise<{ channelId: string; title: string }> {
+    const token = await this.getAccessToken();
+    const res = await fetch(
+      'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`YouTube channels.list failed (${res.status}): ${txt.slice(0, 200)}`);
+    }
+    const data = (await res.json()) as {
+      items?: Array<{ id: string; snippet?: { title?: string } }>;
+    };
+    const ch = data.items?.[0];
+    if (!ch) throw new Error('OAuth token valid but no YouTube channel found on this account.');
+    return { channelId: ch.id, title: ch.snippet?.title || 'Unknown' };
   }
 
   async fetchComments(videoId: string, externalVideoId: string): Promise<VideoComment[]> {

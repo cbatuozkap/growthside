@@ -49,10 +49,16 @@ export const DEFAULT_CRITIC_RULES: CriticRule[] = [
 export function createDefaultPlaybook(): PlaybookState {
   return {
     paused: false,
-    autonomyMode: 'approval_required',
+    autonomyMode: 'full_auto',
     dailyPostTarget: 2,
     maxDailyVideos: 4,
     exploreRatio: 0.3,
+    schedule: {
+      timezone: 'Europe/Istanbul',
+      weekdaySlots: ['07:30', '20:30'],
+      weekendSlots: ['11:00', '21:00'],
+    },
+    lastUsedAudioIds: [],
     formatWeights: {
       text_motion: initSignal(),
       mini_quiz: initSignal(),
@@ -154,4 +160,76 @@ export function pickNextFormatAndClarity(state: PlaybookState): {
     format: pickWeighted(state.formatWeights, state.exploreRatio),
     clarityLevel: pickWeighted(state.clarityWeights, state.exploreRatio),
   };
+}
+
+/**
+ * Computes the next upcoming weekday/weekend publish slot in Europe/Istanbul (UTC+3)
+ * that is at least 15 minutes ahead of `now`, formatted as ISO-8601 UTC for YouTube `publishAt`.
+ */
+export function computeNextScheduledPublishAt(
+  schedule: PlaybookState['schedule'],
+  now = new Date(),
+): string | null {
+  const TZ_OFFSET_MS = 3 * 3600_000; // Europe/Istanbul is permanently UTC+3
+  const minTargetUtcMs = now.getTime() + 15 * 60_000;
+
+  for (let dayOffset = 0; dayOffset <= 7; dayOffset++) {
+    const trRef = new Date(now.getTime() + TZ_OFFSET_MS + dayOffset * 86400_000);
+    const dayOfWeek = trRef.getUTCDay(); // 0=Sun, 6=Sat
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const rawSlots = isWeekend ? schedule.weekendSlots : schedule.weekdaySlots;
+    const sortedSlots = [...rawSlots]
+      .filter((s) => /^\d{2}:\d{2}$/.test(s))
+      .sort();
+
+    for (const slot of sortedSlots) {
+      const [hh, mm] = slot.split(':').map(Number);
+      const slotUtcMs =
+        Date.UTC(
+          trRef.getUTCFullYear(),
+          trRef.getUTCMonth(),
+          trRef.getUTCDate(),
+          hh,
+          mm,
+          0,
+          0,
+        ) - TZ_OFFSET_MS;
+      if (slotUtcMs >= minTargetUtcMs) {
+        return new Date(slotUtcMs).toISOString();
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Picks an audio file that has NOT been used in the last `noRepeatWindow` videos.
+ * Falls back to the least-recently-used file if the catalog is smaller than the window.
+ */
+export function pickNonRepeatingAudio(
+  availableFiles: string[],
+  lastUsedAudioIds: string[],
+  noRepeatWindow = 15,
+): { file: string; nextHistory: string[] } | null {
+  if (availableFiles.length === 0) return null;
+  const recent = new Set(lastUsedAudioIds.slice(0, noRepeatWindow));
+  const fresh = availableFiles.filter((f) => !recent.has(f));
+
+  let chosen: string;
+  if (fresh.length > 0) {
+    chosen = fresh[Math.floor(Math.random() * fresh.length)];
+  } else {
+    // Pick least recently used
+    chosen = [...availableFiles].sort((a, b) => {
+      const ia = lastUsedAudioIds.indexOf(a);
+      const ib = lastUsedAudioIds.indexOf(b);
+      return (ib === -1 ? 999 : ib) - (ia === -1 ? 999 : ia);
+    })[0];
+  }
+
+  const nextHistory = [chosen, ...lastUsedAudioIds.filter((x) => x !== chosen)].slice(
+    0,
+    Math.max(noRepeatWindow, 20),
+  );
+  return { file: chosen, nextHistory };
 }
