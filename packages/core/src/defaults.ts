@@ -163,15 +163,32 @@ export function pickNextFormatAndClarity(state: PlaybookState): {
 }
 
 /**
+ * Returns the UTC ISO timestamp corresponding to 00:00:00 today in Europe/Istanbul (UTC+3).
+ */
+export function getTurkeyDayStartUtcIso(now = new Date()): string {
+  const TZ_OFFSET_MS = 3 * 3600_000;
+  const trRef = new Date(now.getTime() + TZ_OFFSET_MS);
+  const trMidnightUtcMs =
+    Date.UTC(trRef.getUTCFullYear(), trRef.getUTCMonth(), trRef.getUTCDate(), 0, 0, 0, 0) -
+    TZ_OFFSET_MS;
+  return new Date(trMidnightUtcMs).toISOString();
+}
+
+/**
  * Computes the next upcoming weekday/weekend publish slot in Europe/Istanbul (UTC+3)
- * that is at least 15 minutes ahead of `now`, formatted as ISO-8601 UTC for YouTube `publishAt`.
+ * that is at least 15 minutes ahead of `now` and not already occupied by another scheduled video,
+ * formatted as ISO-8601 UTC for YouTube `publishAt`.
  */
 export function computeNextScheduledPublishAt(
   schedule: PlaybookState['schedule'],
   now = new Date(),
+  alreadyScheduledIsos: string[] = [],
 ): string | null {
   const TZ_OFFSET_MS = 3 * 3600_000; // Europe/Istanbul is permanently UTC+3
   const minTargetUtcMs = now.getTime() + 15 * 60_000;
+  const occupiedMs = alreadyScheduledIsos
+    .map((iso) => Date.parse(iso))
+    .filter((ms) => !Number.isNaN(ms));
 
   for (let dayOffset = 0; dayOffset <= 7; dayOffset++) {
     const trRef = new Date(now.getTime() + TZ_OFFSET_MS + dayOffset * 86400_000);
@@ -194,7 +211,8 @@ export function computeNextScheduledPublishAt(
           0,
           0,
         ) - TZ_OFFSET_MS;
-      if (slotUtcMs >= minTargetUtcMs) {
+      const isOccupied = occupiedMs.some((ms) => Math.abs(ms - slotUtcMs) < 10 * 60_000);
+      if (slotUtcMs >= minTargetUtcMs && !isOccupied) {
         return new Date(slotUtcMs).toISOString();
       }
     }

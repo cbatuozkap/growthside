@@ -94,9 +94,31 @@ test('LocalJsonStore enforces slotKey idempotency, tracks YouTube quota, and bui
 
 import {
   computeNextScheduledPublishAt,
+  getTurkeyDayStartUtcIso,
   pickNonRepeatingAudio,
   resolveVideoDescriptionLink,
 } from '../src/index';
+
+test('getTurkeyDayStartUtcIso starts the new day at 00:00 TR (21:00 UTC previous day)', () => {
+  // 2026-12-06T22:16:00Z is 2026-12-07 01:16 Turkey time -> day started at 2026-12-06T21:00:00.000Z
+  const trAfterMidnight = new Date('2026-12-06T22:16:00.000Z');
+  assert.equal(getTurkeyDayStartUtcIso(trAfterMidnight), '2026-12-06T21:00:00.000Z');
+});
+
+test('computeNextScheduledPublishAt skips already-occupied slots so 2 runs schedule 07:30 and 20:30', () => {
+  // Monday 2026-12-07 01:17 TR = 2026-12-06T22:17:00Z
+  const monEarly = new Date('2026-12-06T22:17:00.000Z');
+  const schedule = {
+    timezone: 'Europe/Istanbul' as const,
+    weekdaySlots: ['07:30', '20:30'],
+    weekendSlots: ['11:00', '21:00'],
+  };
+  const first = computeNextScheduledPublishAt(schedule, monEarly, []);
+  assert.equal(first, '2026-12-07T04:30:00.000Z'); // 07:30 TR
+
+  const second = computeNextScheduledPublishAt(schedule, monEarly, [first!]);
+  assert.equal(second, '2026-12-07T17:30:00.000Z'); // 20:30 TR
+});
 
 test('resolveVideoDescriptionLink picks clean topic-appropriate URLs without tracking params', () => {
   const brand = {

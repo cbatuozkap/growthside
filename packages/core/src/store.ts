@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createDefaultPlaybook } from './defaults';
+import { createDefaultPlaybook, getTurkeyDayStartUtcIso } from './defaults';
 import { DATA_DIR } from './env';
 import type {
   ApiTelemetryEvent,
@@ -107,11 +107,13 @@ export class LocalJsonStore implements StateStore {
   }
 
   async countVideosPublishedToday(): Promise<number> {
-    const today = new Date().toISOString().slice(0, 10);
+    const trStartMs = Date.parse(getTurkeyDayStartUtcIso());
     const list = readJsonArray<VideoRecord>(this.p('videos.json'));
-    return list.filter(
-      (v) => v.status === 'published' && (v.publishedAt || v.createdAt).startsWith(today),
-    ).length;
+    return list.filter((v) => {
+      if (v.status !== 'published') return false;
+      const ts = Date.parse(v.publishedAt || v.createdAt);
+      return !Number.isNaN(ts) && ts >= trStartMs;
+    }).length;
   }
 
   async recordMetrics(snapshot: MetricsSnapshot): Promise<void> {
@@ -359,9 +361,9 @@ export class SupabaseStore implements StateStore {
   }
 
   async countVideosPublishedToday(): Promise<number> {
-    const today = new Date().toISOString().slice(0, 10);
+    const trStartIso = getTurkeyDayStartUtcIso();
     const rows = await this.req<Array<{ id: string }>>(
-      `videos?status=eq.published&published_at=gte.${today}T00:00:00Z&select=id`,
+      `videos?status=eq.published&published_at=gte.${encodeURIComponent(trStartIso)}&select=id`,
     );
     return rows.length;
   }

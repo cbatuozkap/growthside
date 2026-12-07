@@ -61,12 +61,17 @@ async function main() {
   // Determine exact publishAt:
   // 1) Explicit --publish-at from Panel ("Şu gün şu saatte")
   // 2) Explicit --immediate from Panel ("Hemen yükle") -> no publishAt
-  // 3) Automatic weekday/weekend slot via computeNextScheduledPublishAt()
+  // 3) Automatic weekday/weekend slot via computeNextScheduledPublishAt() skipping occupied slots
   let resolvedPublishAt: string | undefined;
   if (publishAtArg && !Number.isNaN(Date.parse(publishAtArg))) {
     resolvedPublishAt = new Date(publishAtArg).toISOString();
   } else if (!immediate) {
-    resolvedPublishAt = computeNextScheduledPublishAt(playbook.schedule) ?? undefined;
+    const recentVideos = await store.listVideos(20);
+    const occupiedSlots = recentVideos
+      .map((v) => v.scheduledFor)
+      .filter((iso): iso is string => Boolean(iso));
+    resolvedPublishAt =
+      computeNextScheduledPublishAt(playbook.schedule, new Date(), occupiedSlots) ?? undefined;
   }
 
   const quotaUsed = await store.getYoutubeQuotaUsedToday();

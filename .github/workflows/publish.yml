@@ -2,8 +2,9 @@ name: 24/7 Publish Short
 
 on:
   schedule:
-    # Runs 2x/day ahead of morning & evening slots; YouTube publishAt handles exact minute
-    - cron: '0 4,15 * * *' # 07:00 and 18:00 Turkey time (UTC+3)
+    # Runs 6x/day at off-peak :17 minutes so GitHub Actions queue delays never miss 07:30/20:30 TR slots.
+    # Preflight stops cheaply in ~5s once today's dailyPostTarget is already queued in YouTube Studio.
+    - cron: '17 */4 * * *'
   workflow_dispatch:
     inputs:
       slot:
