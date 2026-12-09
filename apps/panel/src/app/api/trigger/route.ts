@@ -13,11 +13,13 @@ async function handlePost(request: Request) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
-  const { workflow, prompt, publishAt, immediate } = (await request.json()) as {
+  const { workflow, prompt, publishAt, immediate, mediaUrl, rawMode } = (await request.json()) as {
     workflow: string;
     prompt?: string;
     publishAt?: string;
     immediate?: boolean;
+    mediaUrl?: string;
+    rawMode?: boolean;
   };
 
   if (!ALLOWED_WORKFLOWS.has(workflow)) {
@@ -51,6 +53,8 @@ async function handlePost(request: Request) {
     if (prompt) inputs.prompt = prompt;
     if (publishAt) inputs.publish_at = publishAt;
     if (immediate) inputs.immediate = 'true';
+    if (mediaUrl) inputs.media_url = mediaUrl;
+    if (rawMode) inputs.raw_mode = 'true';
   }
 
   const res = await fetch(

@@ -143,6 +143,50 @@ function summarizeSlide(s: DynamicSlide): { tag: string; text: string } {
   }
 }
 
+const SESSION_STORAGE_KEY = 'gs_session';
+
+type StoredSession = {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: number; // ms epoch
+};
+
+function readStoredSession(): StoredSession | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredSession>;
+    if (!parsed.accessToken) return null;
+    return {
+      accessToken: parsed.accessToken,
+      refreshToken: parsed.refreshToken || '',
+      expiresAt: typeof parsed.expiresAt === 'number' ? parsed.expiresAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSession(session: StoredSession) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function clearStoredSession() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(SESSION_STORAGE_KEY);
+    sessionStorage.removeItem('gs_token');
+  } catch {
+    // Ignore
+  }
+}
+
 export function CommandCenter() {
   const [data, setData] = useState<PanelStateResponse | null>(null);
   const [authToken, setAuthToken] = useState<string>('');
@@ -160,7 +204,7 @@ export function CommandCenter() {
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customPrompt, setCustomPrompt] = useState('');
   const [timingMode, setTimingMode] = useState<'next_slot' | 'immediate' | 'custom_time'>(
-    'next_slot',
+    'immediate',
   );
   const [customPublishAt, setCustomPublishAt] = useState('');
   const [newWeekdaySlot, setNewWeekdaySlot] = useState('17:00');
@@ -306,7 +350,7 @@ export function CommandCenter() {
   const triggerWorkflow = async (
     workflow: string,
     prompt?: string,
-    opts?: { immediate?: boolean; publishAt?: string },
+    opts?: { immediate?: boolean; publishAt?: string; mediaUrl?: string; rawMode?: boolean },
   ) => {
     notify(`${workflow} tetikleniyor...`);
     const res = await apiFetch('/api/trigger', {
@@ -317,6 +361,8 @@ export function CommandCenter() {
         prompt,
         immediate: opts?.immediate,
         publishAt: opts?.publishAt,
+        mediaUrl: opts?.mediaUrl,
+        rawMode: opts?.rawMode,
       }),
     });
     const json = await readJson<{ message?: string; error?: string }>(res, {});
@@ -380,14 +426,44 @@ export function CommandCenter() {
   };
 
   const submitOneOffRequest = async () => {
+    const timingOpts =
+      timingMode === 'custom_time' && customPublishAt
+        ? { publishAt: new Date(customPublishAt).toISOString() }
+        : { immediate: timingMode !== 'next_slot' };
+
     if (refVideoFile) {
       setRemixBusy(true);
-      notify('Referans video Gemini ile analiz ediliyor...');
       try {
+        if (allowFreeformMeme) {
+          // DIRECT RAW VIDEO MODE: Upload user's exact MP4 to Supabase Storage and use it as-is!
+          notify('Video yükleniyor (tasarımsız ham mod)...');
+          const fd = new FormData();
+          fd.append('video', refVideoFile);
+          const upRes = await apiFetch('/api/upload-media', { method: 'POST', body: fd });
+          const upJson = await readJson<{ mediaUrl?: string; error?: string }>(upRes, {});
+          if (!upRes.ok || !upJson.mediaUrl) {
+            notify(upJson.error || 'Video yüklenemedi.');
+            return;
+          }
+          await triggerWorkflow('publish.yml', customPrompt.trim() || undefined, {
+            ...timingOpts,
+            mediaUrl: upJson.mediaUrl,
+            rawMode: true,
+          });
+          setRefVideoFile(null);
+          setCustomPrompt('');
+          setCustomPublishAt('');
+          setAllowFreeformMeme(false);
+          setShowCustomForm(false);
+          return;
+        }
+
+        // REMIX MODE: Analyze video mechanic with Gemini and adapt
+        notify('Referans video Gemini ile analiz ediliyor...');
         const fd = new FormData();
         fd.append('video', refVideoFile);
         fd.append('instruction', customPrompt.trim());
-        fd.append('allowFreeformMeme', String(allowFreeformMeme));
+        fd.append('allowFreeformMeme', 'false');
         const res = await apiFetch('/api/reference-remix', { method: 'POST', body: fd });
         const json = await readJson<{
           blueprint?: ReferenceVideoBlueprint;
@@ -408,19 +484,10 @@ export function CommandCenter() {
     }
 
     if (!customPrompt.trim()) return;
-    const finalPrompt = allowFreeformMeme
-      ? `${customPrompt.trim()} [SERBEST MEME MODU: Marka şablonuna bağlı kalma, freeform_meme kullan]`
-      : customPrompt.trim();
-    const timingOpts =
-      timingMode === 'immediate'
-        ? { immediate: true }
-        : timingMode === 'custom_time' && customPublishAt
-          ? { publishAt: new Date(customPublishAt).toISOString() }
-          : undefined;
-    await triggerWorkflow('publish.yml', finalPrompt, timingOpts);
+    await triggerWorkflow('publish.yml', customPrompt.trim(), timingOpts);
     setCustomPrompt('');
     setCustomPublishAt('');
-    setTimingMode('next_slot');
+    setTimingMode('immediate');
     setAllowFreeformMeme(false);
     setShowCustomForm(false);
   };
@@ -850,24 +917,28 @@ export function CommandCenter() {
                           accept="video/mp4,video/webm,video/quicktime"
                           style={{ display: 'none' }}
                           onChange={(e) => {
-                            setRefVideoFile(e.target.files?.[0] || null);
+                            const f = e.target.files?.[0] || null;
+                            setRefVideoFile(f);
                             setRefBlueprint(null);
+                            if (f) setAllowFreeformMeme(true);
                           }}
                         />
-                        {refVideoFile ? `Video: ${refVideoFile.name}` : 'Referans Video Seç'}
+                        {refVideoFile ? `Video: ${refVideoFile.name}` : 'Video Seç (.mp4/.mov)'}
                       </label>
 
-                      <label
-                        className="row-wrap"
-                        style={{ fontSize: 12.5, color: 'var(--ink-2)', cursor: 'pointer' }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={allowFreeformMeme}
-                          onChange={(e) => setAllowFreeformMeme(e.target.checked)}
-                        />
-                        Serbest meme (tasarıma bağlı kalma)
-                      </label>
+                      {refVideoFile && (
+                        <label
+                          className="row-wrap"
+                          style={{ fontSize: 12.5, color: 'var(--ink-2)', cursor: 'pointer' }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={allowFreeformMeme}
+                            onChange={(e) => setAllowFreeformMeme(e.target.checked)}
+                          />
+                          Direkt bu videoyu kullan (tasarım ekleme)
+                        </label>
+                      )}
 
                       <button
                         className="btn btn-primary btn-sm"
@@ -875,9 +946,13 @@ export function CommandCenter() {
                         onClick={() => void submitOneOffRequest()}
                       >
                         {remixBusy
-                          ? 'Analiz ediliyor...'
+                          ? allowFreeformMeme
+                            ? 'Yükleniyor...'
+                            : 'Analiz ediliyor...'
                           : refVideoFile
-                            ? 'Videoyu Analiz Et'
+                            ? allowFreeformMeme
+                              ? 'Direkt Videoyla Üret'
+                              : 'İlham Al (Analiz Et)'
                             : 'Üretime Gönder'}
                       </button>
                     </div>

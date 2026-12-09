@@ -40,12 +40,11 @@ async function main() {
   }
 
   const publishedToday = await store.countVideosPublishedToday();
-  const effectiveCap = isManual
-    ? playbook.maxDailyVideos
-    : Math.min(playbook.dailyPostTarget, playbook.maxDailyVideos);
+  const effectiveCap = Math.min(playbook.dailyPostTarget, playbook.maxDailyVideos);
 
-  if (publishedToday >= effectiveCap) {
-    await skip(`Günlük hedef/tavan doldu (${publishedToday}/${effectiveCap}).`);
+  // Manual "Özel İstek" runs are NEVER blocked by the automatic daily cap
+  if (!isManual && publishedToday >= effectiveCap) {
+    await skip(`Günlük otomatik hedef doldu (${publishedToday}/${effectiveCap}).`);
     return;
   }
 

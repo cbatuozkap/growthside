@@ -40,8 +40,15 @@ export function validateDynamicPlan(input: unknown): ValidationResult {
     errors.push('Missing youtubeTitle.');
   }
 
-  if (!Array.isArray(plan.slides) || plan.slides.length < 2) {
-    errors.push('slides must be an array with at least 2 slides.');
+  const isSingleRawVideo =
+    Array.isArray(plan.slides) &&
+    plan.slides.length === 1 &&
+    plan.slides[0]?.kind === 'freeform_meme' &&
+    Boolean(plan.slides[0]?.rawFullScreen) &&
+    Boolean(plan.slides[0]?.backgroundClip);
+
+  if (!Array.isArray(plan.slides) || (!isSingleRawVideo && plan.slides.length < 2)) {
+    errors.push('slides must be an array with at least 2 slides (or 1 raw full-screen video slide).');
   } else {
     let totalSec = 0;
     plan.slides.forEach((slide: DynamicSlide, idx: number) => {
@@ -49,8 +56,9 @@ export function validateDynamicPlan(input: unknown): ValidationResult {
         errors.push(`slides[${idx}] has invalid kind.`);
         return;
       }
-      if (typeof slide.durationSec !== 'number' || slide.durationSec < 1 || slide.durationSec > 20) {
-        errors.push(`slides[${idx}].durationSec must be between 1 and 20.`);
+      const maxSlideDur = slide.kind === 'freeform_meme' && slide.rawFullScreen ? 58 : 20;
+      if (typeof slide.durationSec !== 'number' || slide.durationSec < 1 || slide.durationSec > maxSlideDur) {
+        errors.push(`slides[${idx}].durationSec must be between 1 and ${maxSlideDur}.`);
       } else {
         totalSec += slide.durationSec;
       }
@@ -63,10 +71,15 @@ export function validateDynamicPlan(input: unknown): ValidationResult {
       if (slide.kind === 'browser_journey' && (!Array.isArray(slide.tabs) || slide.tabs.length < 2)) {
         errors.push(`slides[${idx}] browser_journey requires at least 2 tabs.`);
       }
+      if (slide.kind === 'freeform_meme' && !slide.backgroundClip) {
+        errors.push(
+          `slides[${idx}] freeform_meme requires a real backgroundClip video (never render placeholder text boxes).`,
+        );
+      }
     });
 
-    if (totalSec < 5 || totalSec > 58) {
-      errors.push(`Total video duration (${totalSec.toFixed(1)}s) must be between 5s and 58s.`);
+    if (totalSec < 4 || totalSec > 58) {
+      errors.push(`Total video duration (${totalSec.toFixed(1)}s) must be between 4s and 58s.`);
     }
   }
 

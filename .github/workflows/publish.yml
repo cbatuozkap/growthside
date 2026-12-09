@@ -23,6 +23,14 @@ on:
         description: 'Set to true to publish immediately instead of next scheduled slot'
         required: false
         default: 'false'
+      media_url:
+        description: 'Optional public URL of a user-uploaded video clip to use directly'
+        required: false
+        default: ''
+      raw_mode:
+        description: 'Set to true to use the uploaded video directly without YKSide templates/design'
+        required: false
+        default: 'false'
 
 jobs:
   publish:
@@ -59,11 +67,11 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
-          if [ -n "${{ inputs.prompt }}" ]; then
-            npx tsx packages/brain/src/cli-generate.ts --prompt="${{ inputs.prompt }}"
-          else
-            npx tsx packages/brain/src/cli-generate.ts
-          fi
+          GEN_ARGS=()
+          if [ -n "${{ inputs.prompt }}" ]; then GEN_ARGS+=("--prompt=${{ inputs.prompt }}"); fi
+          if [ -n "${{ inputs.media_url }}" ]; then GEN_ARGS+=("--media-url=${{ inputs.media_url }}"); fi
+          if [ "${{ inputs.raw_mode }}" = "true" ]; then GEN_ARGS+=("--raw-mode"); fi
+          npx tsx packages/brain/src/cli-generate.ts "${GEN_ARGS[@]}"
 
       - name: Render 1080x1920 MP4
         if: steps.preflight.outputs.should_run == 'true'

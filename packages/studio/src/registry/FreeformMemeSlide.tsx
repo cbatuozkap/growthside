@@ -15,17 +15,23 @@ type Props = {
   durationInFrames: number;
 };
 
+function resolveMediaSrc(clip: string): string {
+  if (/^https?:\/\//i.test(clip)) return clip;
+  return staticFile(`media/${clip}`);
+}
+
 /**
- * Intentionally unbranded / raw meme-style layout:
- * Classic crisp top caption strip + centered high-contrast visual card +
- * optional delayed punchline + minimal understated YKSide sign-off.
+ * Supports two clean modes:
+ * 1) rawFullScreen=true: plays the user's exact uploaded MP4 full-screen (1080x1920)
+ *    with its own audio and ONLY optional minimal caption overlay (zero YKSide template design).
+ * 2) Standard meme layout with a real backgroundClip video (never renders empty placeholder text boxes).
  */
 export const FreeformMemeSlide: React.FC<Props> = ({ slide, durationInFrames }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
   const enterP = spring({ frame, fps, config: { damping: 18, stiffness: 150 } });
-  const punchFrame = Math.floor(durationInFrames * 0.48);
+  const punchFrame = Math.floor(durationInFrames * 0.45);
   const punchP = spring({
     frame: Math.max(0, frame - punchFrame),
     fps,
@@ -37,6 +43,77 @@ export const FreeformMemeSlide: React.FC<Props> = ({ slide, durationInFrames }) 
     [1, 0],
     { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
   );
+
+  // RAW FULL-SCREEN USER VIDEO MODE (zero YKSide branding/template)
+  if (slide.rawFullScreen && slide.backgroundClip) {
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          inset: 0,
+          backgroundColor: '#000000',
+          overflow: 'hidden',
+        }}
+      >
+        <OffthreadVideo
+          src={resolveMediaSrc(slide.backgroundClip)}
+          muted={!slide.keepOriginalAudio}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+          }}
+        />
+        {slide.topCaption && (
+          <div
+            style={{
+              position: 'absolute',
+              top: 150,
+              left: 56,
+              right: 56,
+              backgroundColor: 'rgba(255, 255, 255, 0.94)',
+              color: '#0A0A0C',
+              borderRadius: 22,
+              padding: '32px 36px',
+              fontFamily: FONTS.body,
+              fontSize: 44,
+              fontWeight: 700,
+              lineHeight: 1.24,
+              textAlign: 'center',
+              boxShadow: '0 20px 50px rgba(0,0,0,0.45)',
+              opacity: enterP,
+            }}
+          >
+            {slide.topCaption}
+          </div>
+        )}
+        {slide.punchline && (
+          <div
+            style={{
+              position: 'absolute',
+              bottom: 240,
+              left: 64,
+              right: 64,
+              backgroundColor: 'rgba(10, 10, 14, 0.82)',
+              color: '#FFFFFF',
+              borderRadius: 18,
+              padding: '22px 30px',
+              fontFamily: FONTS.body,
+              fontSize: 38,
+              fontWeight: 600,
+              lineHeight: 1.28,
+              textAlign: 'center',
+              opacity: punchP,
+            }}
+          >
+            {slide.punchline}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -52,104 +129,69 @@ export const FreeformMemeSlide: React.FC<Props> = ({ slide, durationInFrames }) 
         opacity: enterP * exitOpacity,
       }}
     >
-      {/* Classic crisp meme top caption box */}
-      <div
-        style={{
-          backgroundColor: '#FFFFFF',
-          color: '#0A0A0C',
-          borderRadius: 24,
-          padding: '40px 38px',
-          fontFamily: FONTS.body,
-          fontSize: 48,
-          fontWeight: 700,
-          lineHeight: 1.22,
-          letterSpacing: '-0.02em',
-          textAlign: 'center',
-          boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
-        }}
-      >
-        {slide.topCaption}
-      </div>
+      {slide.topCaption && (
+        <div
+          style={{
+            backgroundColor: '#FFFFFF',
+            color: '#0A0A0C',
+            borderRadius: 24,
+            padding: '40px 38px',
+            fontFamily: FONTS.body,
+            fontSize: 48,
+            fontWeight: 700,
+            lineHeight: 1.22,
+            letterSpacing: '-0.02em',
+            textAlign: 'center',
+            boxShadow: '0 24px 60px rgba(0,0,0,0.45)',
+          }}
+        >
+          {slide.topCaption}
+        </div>
+      )}
 
-      {/* Centered reaction / visual stage (supports real B-roll / meme video clips!) */}
-      <div
-        style={{
-          position: 'relative',
-          overflow: 'hidden',
-          height: 620,
-          borderRadius: 24,
-          background:
-            'radial-gradient(circle at 50% 40%, rgba(255,255,255,0.08), transparent 65%), #141418',
-          border: '1.5px solid rgba(255,255,255,0.12)',
-          display: 'flex',
-          flexDirection: 'column',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 44,
-          textAlign: 'center',
-          gap: 28,
-        }}
-      >
-        {slide.backgroundClip && (
+      {slide.backgroundClip && (
+        <div
+          style={{
+            position: 'relative',
+            overflow: 'hidden',
+            height: 760,
+            borderRadius: 24,
+            backgroundColor: '#000000',
+            border: '1.5px solid rgba(255,255,255,0.12)',
+          }}
+        >
           <OffthreadVideo
-            src={staticFile(`media/${slide.backgroundClip}`)}
-            muted
+            src={resolveMediaSrc(slide.backgroundClip)}
+            muted={!slide.keepOriginalAudio}
             style={{
               position: 'absolute',
               inset: 0,
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              opacity: 0.72,
             }}
           />
-        )}
-        <div
-          style={{
-            position: 'relative',
-            zIndex: 1,
-            fontFamily: FONTS.display,
-            fontSize: 52,
-            fontWeight: 600,
-            color: '#F4F4F5',
-            lineHeight: 1.18,
-            textShadow: slide.backgroundClip ? '0 4px 24px rgba(0,0,0,0.85)' : 'none',
-          }}
-        >
-          {slide.visualLabel}
-        </div>
-
-        {slide.punchline && frame >= punchFrame && (
-          <div
-            style={{
-              padding: '20px 32px',
-              borderRadius: 16,
-              backgroundColor: '#FFFFFF',
-              color: '#0A0A0C',
-              fontFamily: FONTS.display,
-              fontSize: 40,
-              fontWeight: 700,
-              transform: `scale(${0.9 + punchP * 0.1})`,
-              opacity: punchP,
-            }}
-          >
-            {slide.punchline}
-          </div>
-        )}
-      </div>
-
-      {/* Minimal understated sign-off */}
-      {slide.minimalSignoff && (
-        <div
-          style={{
-            textAlign: 'center',
-            fontFamily: FONTS.mono,
-            fontSize: 24,
-            color: 'rgba(255,255,255,0.55)',
-            letterSpacing: '0.06em',
-          }}
-        >
-          {slide.minimalSignoff}
+          {slide.punchline && (
+            <div
+              style={{
+                position: 'absolute',
+                bottom: 32,
+                left: 32,
+                right: 32,
+                backgroundColor: 'rgba(255, 255, 255, 0.94)',
+                color: '#0A0A0C',
+                borderRadius: 16,
+                padding: '18px 26px',
+                fontFamily: FONTS.body,
+                fontSize: 34,
+                fontWeight: 700,
+                textAlign: 'center',
+                opacity: punchP,
+              }}
+            >
+              {slide.punchline}
+            </div>
+          )}
         </div>
       )}
     </div>

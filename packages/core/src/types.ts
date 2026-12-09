@@ -178,6 +178,8 @@ export type DynamicSlide =
       punchline?: string;
       minimalSignoff?: string;
       backgroundClip?: string;
+      rawFullScreen?: boolean;
+      keepOriginalAudio?: boolean;
     }
   | {
       kind: 'closing';

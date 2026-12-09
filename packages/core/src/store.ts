@@ -111,6 +111,8 @@ export class LocalJsonStore implements StateStore {
     const list = readJsonArray<VideoRecord>(this.p('videos.json'));
     return list.filter((v) => {
       if (v.status !== 'published') return false;
+      // Manual "Özel İstek" videos never eat into the 7/24 automatic daily quota
+      if (v.slotKey.includes('manual')) return false;
       const ts = Date.parse(v.publishedAt || v.createdAt);
       return !Number.isNaN(ts) && ts >= trStartMs;
     }).length;
@@ -362,8 +364,9 @@ export class SupabaseStore implements StateStore {
 
   async countVideosPublishedToday(): Promise<number> {
     const trStartIso = getTurkeyDayStartUtcIso();
+    // Exclude manual "Özel İstek" videos so they never eat into the 7/24 automatic daily target
     const rows = await this.req<Array<{ id: string }>>(
-      `videos?status=eq.published&published_at=gte.${encodeURIComponent(trStartIso)}&select=id`,
+      `videos?status=eq.published&slot_key=not.ilike.*manual*&published_at=gte.${encodeURIComponent(trStartIso)}&select=id`,
     );
     return rows.length;
   }

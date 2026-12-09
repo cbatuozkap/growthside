@@ -17,6 +17,8 @@ async function main() {
     | ClarityLevel
     | undefined;
   const promptArg = args.find((a) => a.startsWith('--prompt='))?.slice('--prompt='.length);
+  const mediaUrlArg = args.find((a) => a.startsWith('--media-url='))?.slice('--media-url='.length);
+  const rawMode = args.includes('--raw-mode');
 
   const plan = await generateApprovedVideoPlan({
     brand,
@@ -25,6 +27,8 @@ async function main() {
     forcedFormat: formatArg,
     forcedClarity: clarityArg,
     customPrompt: promptArg,
+    rawMediaUrl: mediaUrlArg || undefined,
+    rawMode,
   });
 
   console.log(`Onaylandı: ${plan.youtubeTitle} (revizyon: ${plan.revisionsUsed})`);

@@ -205,3 +205,56 @@ test('pickNonRepeatingAudio never repeats a track within the last 15 videos when
   }
   assert.equal(chosenSet.size, 15);
 });
+
+test('validateDynamicPlan blocks freeform_meme without real video clip and allows 1-slide rawFullScreen user video', () => {
+  const baseDna = {
+    id: 'vid-test',
+    createdAt: new Date().toISOString(),
+    format: 'trend_bridge' as const,
+    clarityLevel: 'viral_hook' as const,
+    theme: 'night' as const,
+    topic: 'Test',
+    featureFocus: ['Genel'],
+    hookType: 'visual_reveal' as const,
+    targetEmotion: 'humor' as const,
+    estimatedDurationSec: 12,
+    hypothesis: 'h',
+    isEvergreenRepost: false,
+  };
+
+  // Placeholder meme box without backgroundClip MUST be rejected
+  const badMeme = validateDynamicPlan({
+    dna: baseDna,
+    youtubeTitle: 'Test',
+    youtubeDescription: 'Test',
+    hashtags: ['#yks'],
+    slides: [
+      { kind: 'freeform_meme', durationSec: 6, theme: 'night', topCaption: 'Test', visualLabel: 'Aynada yorgun öğrenci' },
+      { kind: 'statement', durationSec: 4, theme: 'night', headline: 'Bitiş' },
+    ],
+    revisionsUsed: 0,
+  });
+  assert.equal(badMeme.valid, false);
+
+  // Raw full-screen user video with real URL MUST be accepted even as 1 slide
+  const goodRaw = validateDynamicPlan({
+    dna: baseDna,
+    youtubeTitle: 'Test',
+    youtubeDescription: 'Test',
+    hashtags: ['#yks'],
+    slides: [
+      {
+        kind: 'freeform_meme',
+        durationSec: 14,
+        theme: 'night',
+        topCaption: '',
+        visualLabel: '',
+        backgroundClip: 'https://example.supabase.co/storage/v1/object/public/growthside-media/u.mp4',
+        rawFullScreen: true,
+        keepOriginalAudio: true,
+      },
+    ],
+    revisionsUsed: 0,
+  });
+  assert.equal(goodRaw.valid, true, goodRaw.errors.join(', '));
+});

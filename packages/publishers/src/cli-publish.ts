@@ -60,14 +60,15 @@ async function main() {
 
   // Determine exact publishAt:
   // 1) Explicit --publish-at from Panel ("Şu gün şu saatte")
-  // 2) Explicit --immediate from Panel ("Hemen yükle") -> no publishAt
-  // 3) Automatic weekday/weekend slot via computeNextScheduledPublishAt() skipping occupied slots
+  // 2) Manual "Özel İstek" defaults to immediate (never steals automatic 07:30/20:30 slots!)
+  // 3) Automatic 7/24 runs pick the next unoccupied weekday/weekend slot
   let resolvedPublishAt: string | undefined;
   if (publishAtArg && !Number.isNaN(Date.parse(publishAtArg))) {
     resolvedPublishAt = new Date(publishAtArg).toISOString();
-  } else if (!immediate) {
+  } else if (!immediate && !isManual) {
     const recentVideos = await store.listVideos(20);
     const occupiedSlots = recentVideos
+      .filter((v) => !v.slotKey.includes('manual'))
       .map((v) => v.scheduledFor)
       .filter((iso): iso is string => Boolean(iso));
     resolvedPublishAt =

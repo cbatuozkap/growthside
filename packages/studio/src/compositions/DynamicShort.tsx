@@ -502,8 +502,9 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({
     extrapolateRight: 'clamp',
   });
 
-  const isSilent = !audioFile || audioFile === 'silent' || audioFile === 'none';
-  const isSfxOnly = audioFile === 'sfx_transitions';
+  const isRawVideo = slides.some((s) => s.kind === 'freeform_meme' && s.rawFullScreen);
+  const isSilent = isRawVideo || !audioFile || audioFile === 'silent' || audioFile === 'none';
+  const isSfxOnly = !isRawVideo && audioFile === 'sfx_transitions';
   const hasMusicTrack = !isSilent && !isSfxOnly;
   const startFromFrame = Math.max(0, Math.round(audioStartOffsetSec * fps));
 
@@ -577,17 +578,19 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({
           )}
         </Sequence>
       ))}
-      <div
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          height: 6,
-          width: `${progress}%`,
-          backgroundColor: DAY.accent,
-          opacity: 0.85,
-        }}
-      />
+      {!isRawVideo && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            height: 6,
+            width: `${progress}%`,
+            backgroundColor: DAY.accent,
+            opacity: 0.85,
+          }}
+        />
+      )}
     </AbsoluteFill>
   );
 };

@@ -3,11 +3,14 @@ import {
   type CriticReport,
   type CriticRule,
   type DynamicVideoPlan,
+  type VideoRecord,
   validateDynamicPlan,
 } from '@growthside/core';
 import { type LLMProvider, parseJsonSafe } from './llm';
 
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu;
+const OUTDATED_YEAR_REGEX = /#(yks|tayfa)202[456]\b/i;
+const OVERUSED_CLICHES = ['gececi tayfa', 'gel odaya', 'açtım odayı', 'denetim net'];
 
 export function runDeterministicChecks(plan: DynamicVideoPlan, brand: BrandConfig): string[] {
   const validation = validateDynamicPlan(plan);
@@ -16,6 +19,7 @@ export function runDeterministicChecks(plan: DynamicVideoPlan, brand: BrandConfi
   const allText = [
     plan.youtubeTitle,
     plan.youtubeDescription,
+    ...(plan.hashtags || []),
     ...plan.slides.map((s) => JSON.stringify(s)),
   ].join(' ');
   const lower = allText.toLocaleLowerCase('tr-TR');
@@ -24,6 +28,16 @@ export function runDeterministicChecks(plan: DynamicVideoPlan, brand: BrandConfi
     if (lower.includes(banned.toLocaleLowerCase('tr-TR'))) {
       violations.push(`Yasaklı klişe kalıp tespit edildi: "${banned}"`);
     }
+  }
+
+  for (const cliche of OVERUSED_CLICHES) {
+    if (lower.includes(cliche)) {
+      violations.push(`Tekrarlanan / garip ifade tespit edildi: "${cliche}"`);
+    }
+  }
+
+  if (OUTDATED_YEAR_REGEX.test(allText)) {
+    violations.push('Eski yıl etiketi (#yks2024/#yks2025/#tayfa2024 vb.) yasak. Güncel yıl YKS 2027 (#yks2027 veya #yks).');
   }
 
   const emojis = allText.match(EMOJI_REGEX) || [];
@@ -39,18 +53,34 @@ export async function reviewWithRuthlessCritic(
   brand: BrandConfig,
   criticRules: CriticRule[],
   llm: LLMProvider,
+  recentVideos: VideoRecord[] = [],
 ): Promise<CriticReport> {
   const ruleViolations = runDeterministicChecks(plan, brand);
   const activeRules = criticRules.filter((r) => r.enabled);
+  const recentSummary =
+    recentVideos.length > 0
+      ? recentVideos
+          .slice(0, 12)
+          .map((v) => `- "${v.plan.youtubeTitle}" (${v.plan.dna.topic} | sahneler: ${v.plan.slides.map((s) => s.kind).join('>')})`)
+          .join('\n')
+      : '(henüz önceki video yok)';
 
-  const systemPrompt = `Sen 18 yaşında, günde 100 tane YouTube Shorts kaydıran, reklam ve yapay zeka kokusunu 1 saniyede alan ACIMASIZ bir YKS öğrencisi ve kreatif editörsün.
+  const systemPrompt = `Sen 18 yaşında, günde 100 tane YouTube Shorts kaydıran, reklam, tekrar ve yapay zeka kokusunu 1 saniyede alan ACIMASIZ bir YKS öğrencisi ve kreatif editörsün.
 
 YKSide Dil Anayasası:
 - İlkeler: ${brand.voice.principles.join(' | ')}
-- Gerçek referans cümleler: ${brand.voice.referenceLines.join(' / ')}
 
-Aktif Editör Kuralları (Kullanıcı panelden bu kuralları yönetir):
+Aktif Editör Kuralları:
 ${activeRules.map((r) => `- [${r.severity.toUpperCase()}] ${r.label}: ${r.rule}`).join('\n')}
+
+SON 12 VİDEO (Bunların aynısını, benzer kancasını veya aynı sahne akışını TEKRAR EDİYORSA REDDET):
+${recentSummary}
+
+ACIMASIZ DENETİM KONTROLLERİ (Herhangi biri aksıyorsa aiSlopDetected=true veya düşük puan ver):
+1. BAŞLIK ↔ SAHNE UYUMU: Başlıkta vaat edilen özellik/konu videonun sahnelerinde gerçekten var mı? (Ör. başlık yan panel deyip videoda sadece odak odası varsa REDDET.)
+2. TÜRKÇE MANTIK & DOĞALLIK: "Denetim netleri", "gel odaya geçelim", bağlamsız yapıştırılmış sloganlar veya tuhaf çeviri Türkçe varsa REDDET.
+3. TEKRAR KONTROLÜ: Son 12 videodaki başlık/kanca/diyalog/sahne akışını kopyalıyorsa REDDET.
+4. GERÇEK İLGİ: 18 yaşında bir YKS öğrencisi ilk 2 saniyede "aa bu gerçekten bana oluyor / merak ettim" der mi, yoksa "yine aynı sıkıcı şablon" deyip kaydırır mı?
 
 Sadece geçerli JSON döndür:
 {
