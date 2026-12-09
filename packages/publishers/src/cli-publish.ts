@@ -131,5 +131,18 @@ async function main() {
 
 main().catch(async (err) => {
   console.error(err);
+  try {
+    loadEnv();
+    await createStateStore().logRun({
+      id: `run-${Date.now()}`,
+      workflow: 'publish',
+      status: 'failed',
+      summary: `Yayın başarısız: ${err instanceof Error ? err.message : String(err)}`.slice(0, 400),
+      durationMs: 0,
+      createdAt: new Date().toISOString(),
+    });
+  } catch {
+    // never mask the original error
+  }
   process.exit(1);
 });

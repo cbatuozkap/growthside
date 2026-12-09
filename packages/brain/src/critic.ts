@@ -105,8 +105,16 @@ Sadece geçerli JSON döndür:
   });
 
   const parsed = parseJsonSafe<Omit<CriticReport, 'approved' | 'ruleViolations'>>(raw);
-  const s = parsed.scores;
-  const minScore = Math.min(s.naturalness, s.hookPower, s.clarity, s.brandFit);
+  const s = parsed.scores ?? { naturalness: 0, hookPower: 0, clarity: 0, brandFit: 0 };
+  const minScore = Math.min(
+    Number(s.naturalness) || 0,
+    Number(s.hookPower) || 0,
+    Number(s.clarity) || 0,
+    Number(s.brandFit) || 0,
+  );
+  parsed.scores = s;
+  parsed.issues = parsed.issues ?? [];
+  parsed.concreteFixes = parsed.concreteFixes ?? [];
   const approved =
     ruleViolations.length === 0 && !parsed.aiSlopDetected && minScore >= 7.5;
 

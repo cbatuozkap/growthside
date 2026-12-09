@@ -34,7 +34,21 @@ async function main() {
   console.log(`Onaylandı: ${plan.youtubeTitle} (revizyon: ${plan.revisionsUsed})`);
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error(err);
+  // Persist the REAL error so the panel's "Son Çalışma Kayıtları" shows why a run failed.
+  try {
+    const store = createStateStore();
+    await store.logRun({
+      id: `run-${Date.now()}`,
+      workflow: 'publish',
+      status: 'failed',
+      summary: `Plan üretilemedi: ${err instanceof Error ? err.message : String(err)}`.slice(0, 400),
+      durationMs: 0,
+      createdAt: new Date().toISOString(),
+    });
+  } catch {
+    // never mask the original error
+  }
   process.exit(1);
 });

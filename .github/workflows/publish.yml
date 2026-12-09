@@ -71,7 +71,13 @@ jobs:
           if [ -n "${{ inputs.prompt }}" ]; then GEN_ARGS+=("--prompt=${{ inputs.prompt }}"); fi
           if [ -n "${{ inputs.media_url }}" ]; then GEN_ARGS+=("--media-url=${{ inputs.media_url }}"); fi
           if [ "${{ inputs.raw_mode }}" = "true" ]; then GEN_ARGS+=("--raw-mode"); fi
-          npx tsx packages/brain/src/cli-generate.ts "${GEN_ARGS[@]}"
+          # Gemini can be overloaded at evening peak: retry the whole step up to 3 times before giving up.
+          for i in 1 2 3; do
+            if npx tsx packages/brain/src/cli-generate.ts "${GEN_ARGS[@]}"; then exit 0; fi
+            echo "Plan üretimi başarısız (deneme $i/3)"
+            if [ "$i" -lt 3 ]; then sleep 90; fi
+          done
+          exit 1
 
       - name: Render 1080x1920 MP4
         if: steps.preflight.outputs.should_run == 'true'
