@@ -84,6 +84,8 @@ export function createDefaultPlaybook(): PlaybookState {
       },
     ],
     learnedNotes: [],
+    feedbackHistory: [],
+    pendingQuestions: [],
   };
 }
 
@@ -268,13 +270,22 @@ export function resolveVideoDescriptionLink(
   const textSignal = `${plan.dna.topic} ${plan.dna.featureFocus.join(' ')}`.toLocaleLowerCase('tr-TR');
 
   const hasOdakScene = slideKinds.has('odak_room') || slideKinds.has('whiteboard_sync');
-  const hasExtensionScene = slideKinds.has('browser_journey') || slideKinds.has('capsule_swipe');
+  const hasExtensionScene =
+    slideKinds.has('browser_journey') ||
+    slideKinds.has('capsule_swipe') ||
+    slideKinds.has('side_panel_demo') ||
+    slideKinds.has('feature_card');
+  const spotlightAsset = plan.slides.find((s) => s.kind === 'product_spotlight');
+  const isOdakSpotlight =
+    spotlightAsset?.kind === 'product_spotlight' && spotlightAsset.assetFile.includes('odak');
+  const isExtSpotlight =
+    spotlightAsset?.kind === 'product_spotlight' && !spotlightAsset.assetFile.includes('odak');
 
-  const hasOdakText = /\b(odak|çalışma oda|calisma oda|whiteboard|beyaz tahta|ortak tahta|pomodoro|birlikte çalış)\b/i.test(
+  const hasOdakText = /\b(odak|çalışma oda|calisma oda|whiteboard|beyaz tahta|ortak tahta|pomodoro|birlikte çalış|zen modu|40hz)\b/i.test(
     textSignal,
   );
   const hasExtensionText =
-    /\b(chrome|eklenti|extension|yeni sekme|newtab|kapsül|kapsul|yan panel|side panel|tarayıcı|tarayici)\b/i.test(
+    /\b(chrome|eklenti|extension|yeni sekme|newtab|kapsül|kapsul|yan panel|side panel|tarayıcı|tarayici|mantar pano|deneme arşivi|zincir|ilerleme haritası)\b/i.test(
       textSignal,
     );
 
@@ -284,12 +295,15 @@ export function resolveVideoDescriptionLink(
   }
 
   // Odak / Focus rooms focused video
-  if (plan.dna.format === 'odak_story' || (hasOdakScene && !hasExtensionScene)) {
+  if (
+    plan.dna.format === 'odak_story' ||
+    ((hasOdakScene || isOdakSpotlight) && !hasExtensionScene && !isExtSpotlight)
+  ) {
     return odak;
   }
 
   // Chrome Extension focused video
-  if (hasExtensionScene && !hasOdakScene) {
+  if ((hasExtensionScene || isExtSpotlight) && !hasOdakScene && !isOdakSpotlight) {
     return extension;
   }
 

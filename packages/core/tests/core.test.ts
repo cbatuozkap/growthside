@@ -95,6 +95,7 @@ test('LocalJsonStore enforces slotKey idempotency, tracks YouTube quota, and bui
 import {
   computeNextScheduledPublishAt,
   getTurkeyDayStartUtcIso,
+  pickNextFeatureAndArchetype,
   pickNonRepeatingAudio,
   resolveVideoDescriptionLink,
 } from '../src/index';
@@ -257,4 +258,80 @@ test('validateDynamicPlan blocks freeform_meme without real video clip and allow
     revisionsUsed: 0,
   });
   assert.equal(goodRaw.valid, true, goodRaw.errors.join(', '));
+});
+
+test('pickNextFeatureAndArchetype rotates across at least 6 distinct features without repeating recent 5', () => {
+  const pb = createDefaultPlaybook();
+  const history: any[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < 6; i++) {
+    const pick = pickNextFeatureAndArchetype(history, pb);
+    assert.equal(seen.has(pick.feature.id), false, `Repeated feature within 6 runs: ${pick.feature.id}`);
+    seen.add(pick.feature.id);
+    history.unshift({
+      id: `v-${i}`,
+      slotKey: `s-${i}`,
+      status: 'published',
+      platform: 'youtube',
+      plan: {
+        dna: { featureId: pick.feature.id, archetype: pick.archetype, featureFocus: [pick.feature.name] },
+        youtubeTitle: `Video ${i}`,
+        slides: [],
+      },
+      createdAt: new Date().toISOString(),
+    });
+  }
+  assert.equal(seen.size, 6);
+});
+
+test('validateDynamicPlan hard-blocks accentWord mismatch, invalid product asset, and feature↔slide mismatch', () => {
+  const baseDna = {
+    id: 'vid-gate',
+    createdAt: new Date().toISOString(),
+    format: 'mini_quiz' as const,
+    clarityLevel: 'showcase' as const,
+    theme: 'day' as const,
+    topic: 'Yan Panel',
+    featureId: 'side_panel',
+    featureFocus: ['Yan Panel'],
+    hookType: 'question' as const,
+    targetEmotion: 'curiosity' as const,
+    estimatedDurationSec: 12,
+    hypothesis: 'h',
+    isEvergreenRepost: false,
+  };
+
+  // accentWord "tuzak" is not verbatim in "Ses bilgisi tuzağı" -> MUST FAIL
+  const badAccent = validateDynamicPlan({
+    dna: baseDna,
+    youtubeTitle: 'Test',
+    youtubeDescription: 'Test',
+    hashtags: ['#yks'],
+    slides: [
+      { kind: 'statement', durationSec: 3, theme: 'day', headline: 'Ses bilgisi tuzağı', accentWord: 'tuzak' },
+      { kind: 'product_spotlight', durationSec: 5, theme: 'day', eyebrow: 'YAN PANEL', headline: 'Video durmaz', assetFile: 'nonexistent.jpg' },
+    ],
+    revisionsUsed: 0,
+  });
+  assert.equal(badAccent.valid, false);
+  assert.ok(badAccent.errors.some((e) => e.includes('accentWord')));
+  assert.ok(badAccent.errors.some((e) => e.includes('assetFile')));
+
+  // Target feature is side_panel, but slides only have odak_room -> MUST FAIL
+  const mismatch = validateDynamicPlan(
+    {
+      dna: baseDna,
+      youtubeTitle: 'Video durmaz yan panel',
+      youtubeDescription: 'Test',
+      hashtags: ['#yks'],
+      slides: [
+        { kind: 'statement', durationSec: 3, theme: 'night', headline: 'Aynı masada' },
+        { kind: 'odak_room', durationSec: 5, theme: 'night', roomName: 'Oda', headline: 'Odak', ambientLabel: 'Lofi', hostName: 'A', hostTask: 'Mat', friendName: 'B', nudgeAction: true },
+      ],
+      revisionsUsed: 0,
+    },
+    { targetFeatureId: 'side_panel' },
+  );
+  assert.equal(mismatch.valid, false);
+  assert.ok(mismatch.errors.some((e) => e.includes('side_panel_demo')));
 });

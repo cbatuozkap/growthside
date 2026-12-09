@@ -60,14 +60,15 @@ export async function runWeeklyReflection(
   const contextMd = formatExportMarkdown(bundle);
 
   const systemPrompt = `Sen GrowthSide'ın haftalık bilimsel performans analistisin.
-Görevin: Son ${windowDays} günün gerçek verilerine (DNA, izlenme yüzdesi %, beğeni, abone, öğrenci yorumları, site dönüşümleri) bakarak Playbook'taki "Öğrenilen Dersler" defterini KONSOLİDE ETMEK.
+Görevin: Son ${windowDays} günün gerçek verilerine (DNA, izlenme yüzdesi %, beğeni, abone, öğrenci yorumları, kurucunun 👍/👎 puanları) bakarak Playbook'taki "Öğrenilen Dersler" defterini KONSOLİDE ETMEK ve gerçekten kurucunun kararı gereken bir belirsizlik varsa EN FAZLA 1 adet tek dokunuşluk soru önermek.
 
 KATI KURALLAR (Salaklaşmayı ve çelişkiyi önlemek için):
 1. En fazla ${MAX_LEARNED_NOTES} adet net, çelişkisiz, somut ders döndür.
 2. Tek bir videonun şanssızlığıyla hiçbir formatı tamamen yasaklama; tutmayan için "farklı kanca/açıyla tekrar test et" öner.
-3. Tutan formatlar için tek değişkenli iyileştirme öner (ör. kanca süresini kısalt, açılış cümlesini değiştir).
+3. Tutan formatlar için tek değişkenli iyileştirme öner.
 4. Mevcut derslerden veriyle çelişenleri veya gereksiz tekrarları SİL veya BİRLEŞTİR.
 5. Her ders için 0.2 ile 0.95 arası gerçekçi bir güven puanı (confidence) ver.
+6. "founderQuestion" alanını SADECE gerçekten kurucuya sorulmaya değer somut bir strateji seçimi varsa doldur (yoksa null bırak; gereksiz soru sorma!).
 
 Sadece geçerli JSON döndür:
 {
@@ -77,6 +78,11 @@ Sadece geçerli JSON döndür:
       "confidence": 0.65
     }
   ],
+  "founderQuestion": {
+    "question": "Kurucuya 1 cümlelik net soru",
+    "context": "Neden sorduğunun 1 cümlelik veriye dayalı sebebi",
+    "options": ["Seçenek 1", "Seçenek 2", "Seçenek 3"]
+  } | null,
   "weeklySummary": "Kurucuya 2-3 cümlelik net haftalık özet"
 }`;
 
@@ -90,6 +96,7 @@ Sadece geçerli JSON döndür:
 
   const parsed = parseJsonSafe<{
     learnedNotes?: Array<{ note: string; confidence: number }>;
+    founderQuestion?: { question: string; context?: string; options: string[] } | null;
     weeklySummary?: string;
   }>(raw);
 
@@ -106,6 +113,27 @@ Sadece geçerli JSON döndür:
 
   const playbook = await store.getPlaybook();
   playbook.learnedNotes = consolidated;
+
+  // Add at most 1 unanswered question so the founder is never spammed
+  const existingUnanswered = (playbook.pendingQuestions || []).filter((q) => !q.answer);
+  if (
+    existingUnanswered.length === 0 &&
+    parsed.founderQuestion?.question &&
+    Array.isArray(parsed.founderQuestion.options) &&
+    parsed.founderQuestion.options.length >= 2
+  ) {
+    playbook.pendingQuestions = [
+      {
+        id: `q-${Date.now()}`,
+        question: parsed.founderQuestion.question.trim(),
+        context: parsed.founderQuestion.context?.trim(),
+        options: parsed.founderQuestion.options.slice(0, 4),
+        createdAt: now,
+      },
+      ...(playbook.pendingQuestions || []).slice(0, 9),
+    ];
+  }
+
   await store.savePlaybook(playbook);
 
   return {

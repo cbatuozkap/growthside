@@ -51,6 +51,8 @@ export interface VideoDNA {
   clarityLevel: ClarityLevel;
   theme: ThemeMode;
   topic: string;
+  featureId?: string; // YksideFeatureId for deterministic feature rotation
+  archetype?: string; // VideoArchetypeId for structural variety
   featureFocus: string[];
   hookType: 'question' | 'relatable_pain' | 'contrast' | 'trend_twist' | 'visual_reveal';
   targetEmotion: 'curiosity' | 'relief' | 'humor' | 'focus' | 'challenge';
@@ -182,6 +184,41 @@ export type DynamicSlide =
       keepOriginalAudio?: boolean;
     }
   | {
+      kind: 'product_spotlight';
+      durationSec: number;
+      theme: 'day' | 'night';
+      eyebrow: string;
+      headline: string;
+      subtext?: string;
+      assetFile: string;
+      calloutPill?: string;
+    }
+  | {
+      kind: 'side_panel_demo';
+      durationSec: number;
+      theme: 'day';
+      eyebrow: string;
+      headline: string;
+      videoTitle: string;
+      videoSubtitle: string;
+      question: string;
+      optionA: string;
+      optionB: string;
+      correct: 'A' | 'B';
+      feedbackNote: string;
+    }
+  | {
+      kind: 'feature_card';
+      durationSec: number;
+      theme: 'day' | 'night';
+      featureVariant: 'mantar_pano' | 'deneme_arsivi' | 'zincir' | 'progress_map';
+      eyebrow: string;
+      headline: string;
+      subtext: string;
+      items: string[];
+      highlightBadge: string;
+    }
+  | {
       kind: 'closing';
       durationSec: number;
       theme: 'day' | 'night';
@@ -269,6 +306,26 @@ export interface ScheduleConfig {
   weekendSlots: string[]; // HH:mm in local timezone, e.g. ['11:00', '21:00']
 }
 
+export interface UserVideoFeedback {
+  videoId: string;
+  title: string;
+  featureId?: string;
+  rating: 'good' | 'bad';
+  reasons: string[];
+  note?: string;
+  createdAt: string;
+}
+
+export interface SystemQuestion {
+  id: string;
+  question: string;
+  context?: string;
+  options: string[];
+  answer?: string;
+  answeredAt?: string;
+  createdAt: string;
+}
+
 export interface PlaybookState {
   paused: boolean;
   autonomyMode: 'approval_required' | 'hybrid' | 'full_auto';
@@ -284,6 +341,8 @@ export interface PlaybookState {
   scheduleOverrides: ScheduleOverride[];
   evergreenPool: Array<{ id: string; title: string; format: FormatFamily; lastPostedAt?: string }>;
   learnedNotes: Array<{ id: string; note: string; confidence: number; createdAt: string }>;
+  feedbackHistory?: UserVideoFeedback[];
+  pendingQuestions?: SystemQuestion[];
 }
 
 export interface TrendIdea {

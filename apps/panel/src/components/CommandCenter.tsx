@@ -136,8 +136,14 @@ function summarizeSlide(s: DynamicSlide): { tag: string; text: string } {
       return { tag: 'Karşılaştırma', text: `${s.badLabel} → ${s.goodLabel}` };
     case 'capsule_swipe':
       return { tag: 'Kapsül', text: `${s.headline} (${s.cardTopic})` };
+    case 'product_spotlight':
+      return { tag: 'Gerçek UI', text: `${s.headline} (${s.assetFile})` };
+    case 'side_panel_demo':
+      return { tag: 'Yan Panel', text: `${s.headline} — ${s.question}` };
+    case 'feature_card':
+      return { tag: s.featureVariant, text: `${s.headline} (${s.items.length} madde)` };
     case 'freeform_meme':
-      return { tag: 'Serbest', text: s.topCaption };
+      return { tag: 'Serbest', text: s.topCaption || 'Ham Video' };
     case 'closing':
       return { tag: 'Kapanış', text: `${s.cta} · ${s.eyebrow}` };
   }
@@ -222,6 +228,7 @@ export function CommandCenter() {
   const [remixBusy, setRemixBusy] = useState(false);
   const [windowDays, setWindowDays] = useState<number>(14);
   const [expandedVideoId, setExpandedVideoId] = useState<string | null>(null);
+  const [ratingTargetId, setRatingTargetId] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatBusy, setChatBusy] = useState(false);
   const [chatHistory, setChatHistory] = useState<
@@ -505,6 +512,57 @@ export function CommandCenter() {
     ];
     setNewDirective('');
     await patchPlaybook({ directives: next }, 'Direktif eklendi.');
+  };
+
+  const saveVideoFeedback = async (
+    v: VideoRecord,
+    rating: 'good' | 'bad',
+    reason: string,
+  ) => {
+    if (!data) return;
+    const existing = (data.playbook.feedbackHistory || []).filter((f) => f.videoId !== v.id);
+    const next = [
+      {
+        videoId: v.id,
+        title: v.plan.youtubeTitle,
+        featureId: v.plan.dna.featureId,
+        rating,
+        reasons: [reason],
+        createdAt: new Date().toISOString(),
+      },
+      ...existing,
+    ].slice(0, 40);
+    setRatingTargetId(null);
+    await patchPlaybook(
+      { feedbackHistory: next },
+      rating === 'good'
+        ? 'Kalite profili güncellendi (Beğenildi).'
+        : `Kalite profili güncellendi (Reddedildi: ${reason}).`,
+    );
+  };
+
+  const answerSystemQuestion = async (questionId: string, option: string) => {
+    if (!data) return;
+    const now = new Date().toISOString();
+    const targetQ = (data.playbook.pendingQuestions || []).find((q) => q.id === questionId);
+    const nextQuestions = (data.playbook.pendingQuestions || []).map((q) =>
+      q.id === questionId ? { ...q, answer: option, answeredAt: now } : q,
+    );
+    const nextDirectives = targetQ
+      ? [
+          {
+            id: `dir-q-${Date.now()}`,
+            instruction: `Soru yanıtı (${targetQ.question}): ${option}`,
+            createdAt: now,
+            active: true,
+          },
+          ...data.playbook.directives,
+        ]
+      : data.playbook.directives;
+    await patchPlaybook(
+      { pendingQuestions: nextQuestions, directives: nextDirectives },
+      'Yanıtın kaydedildi ve sisteme yönlendirme olarak işlendi.',
+    );
   };
 
   const sendChat = async () => {
@@ -996,6 +1054,39 @@ export function CommandCenter() {
               )}
 
               {/* 4 KPI Tiles */}
+              {(pb.pendingQuestions || []).filter((q) => !q.answer).length > 0 && (
+                <section className="panel" style={{ borderColor: 'var(--accent)' }}>
+                  <div className="panel-head">
+                    <h2 className="panel-title">Sistemin Sana Sorusu Var</h2>
+                    <span className="meta-line">Tek dokunuşla yön ver</span>
+                  </div>
+                  <div className="panel-body section-stack" style={{ gap: 12 }}>
+                    {(pb.pendingQuestions || [])
+                      .filter((q) => !q.answer)
+                      .slice(0, 2)
+                      .map((q) => (
+                        <div key={q.id} className="section-stack" style={{ gap: 8 }}>
+                          <div style={{ fontWeight: 600, fontSize: 14.5 }}>{q.question}</div>
+                          {q.context && (
+                            <div style={{ fontSize: 12.5, color: 'var(--ink-2)' }}>{q.context}</div>
+                          )}
+                          <div className="row-wrap" style={{ gap: 8 }}>
+                            {q.options.map((opt) => (
+                              <button
+                                key={opt}
+                                className="btn btn-sm btn-primary"
+                                onClick={() => void answerSystemQuestion(q.id, opt)}
+                              >
+                                {opt}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </section>
+              )}
+
               <div className="kpi-grid">
                 <div className="kpi-tile">
                   <span className="kpi-label">YouTube Kota</span>
@@ -1426,7 +1517,55 @@ export function CommandCenter() {
                             >
                               3 Gün Sabitle
                             </button>
+                            {(() => {
+                              const fb = (pb.feedbackHistory || []).find((f) => f.videoId === v.id);
+                              return (
+                                <>
+                                  <button
+                                    className={`btn btn-sm ${fb?.rating === 'good' ? 'btn-primary' : ''}`}
+                                    onClick={() => void saveVideoFeedback(v, 'good', 'Doğal ve kaliteli')}
+                                  >
+                                    {fb?.rating === 'good' ? 'İyi ✓' : 'İyi'}
+                                  </button>
+                                  <button
+                                    className={`btn btn-sm ${fb?.rating === 'bad' ? 'btn-danger' : ''}`}
+                                    onClick={() =>
+                                      setRatingTargetId(ratingTargetId === v.id ? null : v.id)
+                                    }
+                                  >
+                                    {fb?.rating === 'bad'
+                                      ? `Kötü (${fb.reasons[0] || ''})`
+                                      : 'Kötü'}
+                                  </button>
+                                </>
+                              );
+                            })()}
                           </div>
+
+                          {ratingTargetId === v.id && (
+                            <div className="quote-box" style={{ marginTop: 2 }}>
+                              <div className="meta-line" style={{ marginBottom: 6 }}>
+                                NEDEN KÖTÜ? (SİSTEM BUNU ÖĞRENECEK)
+                              </div>
+                              <div className="row-wrap" style={{ gap: 6 }}>
+                                {[
+                                  'Tekrar ediyor',
+                                  'Dil yapay/bozuk',
+                                  'Ürünü göstermiyor',
+                                  'Başlık-içerik uyumsuz',
+                                  'Görsel zayıf',
+                                ].map((reason) => (
+                                  <button
+                                    key={reason}
+                                    className="btn btn-danger btn-sm"
+                                    onClick={() => void saveVideoFeedback(v, 'bad', reason)}
+                                  >
+                                    {reason}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
 
                           {isExpanded && (
                             <div

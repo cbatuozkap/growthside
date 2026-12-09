@@ -3,6 +3,7 @@ import {
   type CriticReport,
   type CriticRule,
   type DynamicVideoPlan,
+  type UserVideoFeedback,
   type VideoRecord,
   validateDynamicPlan,
 } from '@growthside/core';
@@ -10,10 +11,21 @@ import { type LLMProvider, parseJsonSafe } from './llm';
 
 const EMOJI_REGEX = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu;
 const OUTDATED_YEAR_REGEX = /#(yks|tayfa)202[456]\b/i;
-const OVERUSED_CLICHES = ['gececi tayfa', 'gel odaya', 'açtım odayı', 'denetim net'];
+const OVERUSED_CLICHES = [
+  'gececi tayfa',
+  'gel odaya',
+  'açtım odayı',
+  'denetim net',
+  'yalnız çalışmak bitti',
+  'boş sekme açmayı bırak',
+];
 
-export function runDeterministicChecks(plan: DynamicVideoPlan, brand: BrandConfig): string[] {
-  const validation = validateDynamicPlan(plan);
+export function runDeterministicChecks(
+  plan: DynamicVideoPlan,
+  brand: BrandConfig,
+  options: { recentVideos?: VideoRecord[]; targetFeatureId?: string } = {},
+): string[] {
+  const validation = validateDynamicPlan(plan, options);
   const violations = [...validation.errors];
 
   const allText = [
@@ -37,7 +49,9 @@ export function runDeterministicChecks(plan: DynamicVideoPlan, brand: BrandConfi
   }
 
   if (OUTDATED_YEAR_REGEX.test(allText)) {
-    violations.push('Eski yıl etiketi (#yks2024/#yks2025/#tayfa2024 vb.) yasak. Güncel yıl YKS 2027 (#yks2027 veya #yks).');
+    violations.push(
+      'Eski yıl etiketi (#yks2024/#yks2025/#tayfa2024 vb.) yasak. Güncel yıl YKS 2027 (#yks2027 veya #yks).',
+    );
   }
 
   const emojis = allText.match(EMOJI_REGEX) || [];
@@ -54,33 +68,71 @@ export async function reviewWithRuthlessCritic(
   criticRules: CriticRule[],
   llm: LLMProvider,
   recentVideos: VideoRecord[] = [],
+  userFeedback: UserVideoFeedback[] = [],
+  targetFeatureId?: string,
 ): Promise<CriticReport> {
-  const ruleViolations = runDeterministicChecks(plan, brand);
+  const ruleViolations = runDeterministicChecks(plan, brand, {
+    recentVideos,
+    targetFeatureId,
+  });
+
+  // Fail fast in code BEFORE spending an LLM Critic call if hard code rules failed!
+  if (ruleViolations.length > 0) {
+    return {
+      approved: false,
+      aiSlopDetected: false,
+      ruleViolations,
+      scores: { naturalness: 5, hookPower: 5, clarity: 5, brandFit: 5 },
+      issues: ruleViolations,
+      concreteFixes: ruleViolations.map((v) => `Kural ihlalini gider: ${v}`),
+      verdict: `Kod kalite kapısından geçemedi (${ruleViolations.length} ihlal).`,
+    };
+  }
+
   const activeRules = criticRules.filter((r) => r.enabled);
   const recentSummary =
     recentVideos.length > 0
       ? recentVideos
           .slice(0, 12)
-          .map((v) => `- "${v.plan.youtubeTitle}" (${v.plan.dna.topic} | sahneler: ${v.plan.slides.map((s) => s.kind).join('>')})`)
+          .map(
+            (v) =>
+              `- "${v.plan.youtubeTitle}" (${v.plan.dna.featureId || v.plan.dna.topic} | sahneler: ${v.plan.slides.map((s) => s.kind).join('>')})`,
+          )
           .join('\n')
       : '(henüz önceki video yok)';
 
-  const systemPrompt = `Sen 18 yaşında, günde 100 tane YouTube Shorts kaydıran, reklam, tekrar ve yapay zeka kokusunu 1 saniyede alan ACIMASIZ bir YKS öğrencisi ve kreatif editörsün.
+  const feedbackBlock =
+    userFeedback.length > 0
+      ? userFeedback
+          .slice(0, 10)
+          .map(
+            (fb) =>
+              `- [${fb.rating === 'good' ? 'KURUCU BEĞENDİ' : 'KURUCU REDDETTİ'}] "${fb.title}" → Sebep: ${fb.reasons.join(', ')}${fb.note ? ` (${fb.note})` : ''}`,
+          )
+          .join('\n')
+      : '(henüz kurucu puanlaması yok)';
 
-YKSide Dil Anayasası:
-- İlkeler: ${brand.voice.principles.join(' | ')}
+  const systemPrompt = `Sen onaylamak için değil, KUSUR BULUP REDDETMEK için orada olan acımasız bir kreatif direktörsün.
+Sıradan veya ortalama bir plana ASLA 8-9 verme (ortalama=6, vasat=4, gerçekten özgün ve hatasız=8+).
+
+YKSide Gerçek Marka Sesi (ykside.com.tr):
+- Sakin, zeki, hafif ironik, öğrenciyle göz hizasında "sen" dili.
+- Gerçek örnekler: "evet, biliyoruz." | "Video bi yana, YKSide bi yana." | "Yanlışın kaybolmaz." | "Denemelisin."
 
 Aktif Editör Kuralları:
 ${activeRules.map((r) => `- [${r.severity.toUpperCase()}] ${r.label}: ${r.rule}`).join('\n')}
 
-SON 12 VİDEO (Bunların aynısını, benzer kancasını veya aynı sahne akışını TEKRAR EDİYORSA REDDET):
+KURUCUNUN GERÇEK KALİTE GERİ BİLDİRİMLERİ (Bunu zevk pusulası olarak kullan!):
+${feedbackBlock}
+
+SON 12 VİDEO:
 ${recentSummary}
 
-ACIMASIZ DENETİM KONTROLLERİ (Herhangi biri aksıyorsa aiSlopDetected=true veya düşük puan ver):
-1. BAŞLIK ↔ SAHNE UYUMU: Başlıkta vaat edilen özellik/konu videonun sahnelerinde gerçekten var mı? (Ör. başlık yan panel deyip videoda sadece odak odası varsa REDDET.)
-2. TÜRKÇE MANTIK & DOĞALLIK: "Denetim netleri", "gel odaya geçelim", bağlamsız yapıştırılmış sloganlar veya tuhaf çeviri Türkçe varsa REDDET.
-3. TEKRAR KONTROLÜ: Son 12 videodaki başlık/kanca/diyalog/sahne akışını kopyalıyorsa REDDET.
-4. GERÇEK İLGİ: 18 yaşında bir YKS öğrencisi ilk 2 saniyede "aa bu gerçekten bana oluyor / merak ettim" der mi, yoksa "yine aynı sıkıcı şablon" deyip kaydırır mı?
+REDDETME KRİTERLERİ:
+1. BAŞLIK ↔ SAHNE UYUMU: Başlıkta vaat edilen özellik/konu sahnelerde birebir gösterilmiyorsa REDDET.
+2. TÜRKÇE DOĞALLIK & BİLGİ DOĞRULUĞU: Yapay çeviri Türkçesi, yanlış YKS/TDK bilgisi veya alakasız slogan varsa REDDET.
+3. ŞABLON TEKRARI: Son 12 videonun benzeri veya sıradan bir anlatımsa REDDET.
+4. ÜRÜN GERÇEKLİĞİ: İzleyen kişi 15 saniyede YKSide'ın gerçekte ne yaptığını somut görüyor mu? Görmüyorsa REDDET.
 
 Sadece geçerli JSON döndür:
 {
@@ -93,7 +145,7 @@ Sadece geçerli JSON döndür:
   },
   "issues": ["somut sorun 1"],
   "concreteFixes": ["hangi cümle/sahne nasıl düzeltilmeli"],
-  "verdict": "1-2 cümlelik net karar"
+  "verdict": "1-2 cümlelik dürüst karar"
 }`;
 
   const raw = await llm.generate({
@@ -116,7 +168,10 @@ Sadece geçerli JSON döndür:
   parsed.issues = parsed.issues ?? [];
   parsed.concreteFixes = parsed.concreteFixes ?? [];
   const approved =
-    ruleViolations.length === 0 && !parsed.aiSlopDetected && minScore >= 7.5;
+    ruleViolations.length === 0 &&
+    !parsed.aiSlopDetected &&
+    minScore >= 7 &&
+    (Number(s.naturalness) + Number(s.hookPower) + Number(s.clarity) + Number(s.brandFit)) / 4 >= 7.5;
 
   return {
     ...parsed,

@@ -15,8 +15,11 @@ import { FONTS } from '../fonts';
 import { BrowserJourneySlide } from '../registry/BrowserJourneySlide';
 import { CapsuleSwipeSlide } from '../registry/CapsuleSwipeSlide';
 import { ChatHookSlide } from '../registry/ChatHookSlide';
+import { FeatureCardSlide } from '../registry/FeatureCardSlide';
 import { FreeformMemeSlide } from '../registry/FreeformMemeSlide';
 import { OdakRoomSlide } from '../registry/OdakRoomSlide';
+import { ProductSpotlightSlide } from '../registry/ProductSpotlightSlide';
+import { SidePanelDemoSlide } from '../registry/SidePanelDemoSlide';
 import { SplitContrastSlide } from '../registry/SplitContrastSlide';
 import { WhiteboardSyncSlide } from '../registry/WhiteboardSyncSlide';
 
@@ -569,6 +572,15 @@ export const DynamicShort: React.FC<DynamicShortProps> = ({
           )}
           {slide.kind === 'capsule_swipe' && (
             <CapsuleSwipeSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'product_spotlight' && (
+            <ProductSpotlightSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'side_panel_demo' && (
+            <SidePanelDemoSlide slide={slide} durationInFrames={dur} />
+          )}
+          {slide.kind === 'feature_card' && (
+            <FeatureCardSlide slide={slide} durationInFrames={dur} />
           )}
           {slide.kind === 'freeform_meme' && (
             <FreeformMemeSlide slide={slide} durationInFrames={dur} />

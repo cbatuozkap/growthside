@@ -82,6 +82,8 @@ export class LocalJsonStore implements StateStore {
       lastUsedAudioIds: Array.isArray(raw.lastUsedAudioIds) ? raw.lastUsedAudioIds : [],
       criticRules: raw.criticRules && raw.criticRules.length > 0 ? raw.criticRules : def.criticRules,
       maxDailyVideos: raw.maxDailyVideos ?? def.maxDailyVideos,
+      feedbackHistory: Array.isArray(raw.feedbackHistory) ? raw.feedbackHistory : [],
+      pendingQuestions: Array.isArray(raw.pendingQuestions) ? raw.pendingQuestions : [],
     };
   }
 
@@ -293,6 +295,8 @@ export class SupabaseStore implements StateStore {
       lastUsedAudioIds: Array.isArray(raw.lastUsedAudioIds) ? raw.lastUsedAudioIds : [],
       criticRules: raw.criticRules && raw.criticRules.length > 0 ? raw.criticRules : def.criticRules,
       maxDailyVideos: raw.maxDailyVideos ?? def.maxDailyVideos,
+      feedbackHistory: Array.isArray(raw.feedbackHistory) ? raw.feedbackHistory : [],
+      pendingQuestions: Array.isArray(raw.pendingQuestions) ? raw.pendingQuestions : [],
     };
   }
 
@@ -727,6 +731,12 @@ export function formatExportMarkdown(bundle: ExportBundle): string {
                 return `S${idx + 1}[capsule_swipe ${s.durationSec}s]: "${s.cardQuestion}" (${s.progressStage} %${s.progressPct})`;
               if (s.kind === 'freeform_meme')
                 return `S${idx + 1}[freeform_meme ${s.durationSec}s]: "${s.topCaption}"`;
+              if (s.kind === 'product_spotlight')
+                return `S${idx + 1}[product_spotlight ${s.durationSec}s]: "${s.headline}" (${s.assetFile})`;
+              if (s.kind === 'side_panel_demo')
+                return `S${idx + 1}[side_panel_demo ${s.durationSec}s]: "${s.question}" (${s.optionA}/${s.optionB})`;
+              if (s.kind === 'feature_card')
+                return `S${idx + 1}[feature_card:${s.featureVariant} ${s.durationSec}s]: "${s.headline}"`;
               if (s.kind === 'steps') return `S${idx + 1}[steps ${s.durationSec}s]: "${s.title}"`;
               return `S${idx + 1}[closing ${s.durationSec}s]: "${s.cta}"`;
             })

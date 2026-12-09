@@ -1,4 +1,5 @@
-import type { DynamicSlide, DynamicVideoPlan } from './types';
+import { AVAILABLE_PRODUCT_ASSETS, getFeatureById, titleSimilarity } from './features';
+import type { DynamicSlide, DynamicVideoPlan, VideoRecord } from './types';
 
 export interface ValidationResult {
   valid: boolean;
@@ -15,11 +16,24 @@ const VALID_SLIDE_KINDS = new Set([
   'chat_hook',
   'split_contrast',
   'capsule_swipe',
+  'product_spotlight',
+  'side_panel_demo',
+  'feature_card',
   'freeform_meme',
   'closing',
 ]);
 
-export function validateDynamicPlan(input: unknown): ValidationResult {
+const VALID_FEATURE_CARD_VARIANTS = new Set([
+  'mantar_pano',
+  'deneme_arsivi',
+  'zincir',
+  'progress_map',
+]);
+
+export function validateDynamicPlan(
+  input: unknown,
+  options: { recentVideos?: VideoRecord[]; targetFeatureId?: string } = {},
+): ValidationResult {
   const errors: string[] = [];
   if (!input || typeof input !== 'object') {
     return { valid: false, errors: ['Plan must be a non-null JSON object.'] };
@@ -65,8 +79,14 @@ export function validateDynamicPlan(input: unknown): ValidationResult {
       if (slide.theme !== 'day' && slide.theme !== 'night') {
         errors.push(`slides[${idx}].theme must be "day" or "night".`);
       }
-      if (slide.kind === 'statement' && (!slide.headline || slide.headline.length > 140)) {
-        errors.push(`slides[${idx}] statement headline missing or too long.`);
+      if (slide.kind === 'statement') {
+        if (!slide.headline || slide.headline.length > 120) {
+          errors.push(`slides[${idx}] statement headline missing or too long.`);
+        } else if (slide.accentWord && !slide.headline.includes(slide.accentWord)) {
+          errors.push(
+            `slides[${idx}] accentWord "${slide.accentWord}" does not appear verbatim in headline "${slide.headline}".`,
+          );
+        }
       }
       if (slide.kind === 'browser_journey' && (!Array.isArray(slide.tabs) || slide.tabs.length < 2)) {
         errors.push(`slides[${idx}] browser_journey requires at least 2 tabs.`);
@@ -76,10 +96,70 @@ export function validateDynamicPlan(input: unknown): ValidationResult {
           `slides[${idx}] freeform_meme requires a real backgroundClip video (never render placeholder text boxes).`,
         );
       }
+      if (slide.kind === 'product_spotlight') {
+        if (!slide.assetFile || !AVAILABLE_PRODUCT_ASSETS.has(slide.assetFile)) {
+          errors.push(
+            `slides[${idx}] product_spotlight.assetFile "${slide.assetFile}" is not a valid captured product image.`,
+          );
+        }
+        if (!slide.headline || slide.headline.length > 90) {
+          errors.push(`slides[${idx}] product_spotlight headline missing or too long.`);
+        }
+      }
+      if (slide.kind === 'side_panel_demo') {
+        if (!slide.question || !slide.optionA || !slide.optionB) {
+          errors.push(`slides[${idx}] side_panel_demo requires question, optionA, optionB.`);
+        }
+      }
+      if (slide.kind === 'feature_card') {
+        if (!VALID_FEATURE_CARD_VARIANTS.has(slide.featureVariant)) {
+          errors.push(`slides[${idx}] feature_card has invalid featureVariant "${slide.featureVariant}".`);
+        }
+        if (!Array.isArray(slide.items) || slide.items.length < 2) {
+          errors.push(`slides[${idx}] feature_card requires at least 2 items.`);
+        }
+      }
     });
 
     if (totalSec < 4 || totalSec > 58) {
       errors.push(`Total video duration (${totalSec.toFixed(1)}s) must be between 4s and 58s.`);
+    }
+
+    // HARD CODE GATE: Feature-to-Slide Coherence (never promise Yan Panel and show Odak Odası!)
+    if (!isSingleRawVideo && options.targetFeatureId) {
+      const spec = getFeatureById(options.targetFeatureId);
+      if (spec) {
+        const usedKinds = new Set(plan.slides.map((s) => s.kind));
+        const hasRequired = spec.requiredSlideKinds.some((k) => usedKinds.has(k));
+        if (!hasRequired) {
+          errors.push(
+            `Hedef özellik "${spec.name}" için en az bir [${spec.requiredSlideKinds.join(' veya ')}] sahnesi zorunlu.`,
+          );
+        }
+      }
+    }
+
+    // HARD CODE GATE: Anti-repetition against recent videos (slide sequence + title overlap)
+    if (!isSingleRawVideo && options.recentVideos && options.recentVideos.length > 0) {
+      const seq = plan.slides.map((s) => s.kind).join('>');
+      const last3Seqs = options.recentVideos
+        .slice(0, 3)
+        .map((v) => v.plan.slides.map((s) => s.kind).join('>'));
+      if (last3Seqs.includes(seq)) {
+        errors.push(`Aynı sahne dizilimi (${seq}) son 3 videoda zaten kullanıldı; farklı akış kur.`);
+      }
+
+      if (plan.youtubeTitle) {
+        for (const prev of options.recentVideos.slice(0, 12)) {
+          const sim = titleSimilarity(plan.youtubeTitle, prev.plan.youtubeTitle);
+          if (sim >= 0.48) {
+            errors.push(
+              `Başlık son videolardan birine fazla benziyor (${Math.round(sim * 100)}%): "${prev.plan.youtubeTitle}".`,
+            );
+            break;
+          }
+        }
+      }
     }
   }
 
